@@ -15,6 +15,7 @@ Changes to the Aluminum Extrusion Generator, newest version first. Versions foll
   end of the length
 - set how a placed body sits: out of the face, in through it or flat along it, with a turn angle
 - zoom the profile preview by scrolling
+- give new bodies the material Aluminum 6061-T6
 
 ### Docs
 

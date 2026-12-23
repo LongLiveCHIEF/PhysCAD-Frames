@@ -26,6 +26,11 @@ function checked(args) {
   return { profile, series, columns, rows, length, bore, reference, along };
 }
 
+// New bodies are given this material (material.list's id for Aluminum 6061-T6). Not when one is edited:
+// it may have been given another since.
+const MATERIAL = "aluminum-6061";
+const setMaterial = (body) => physcad.commands.run("material.set", { bodies: [body], material: MATERIAL });
+
 // ---- Placing on picked geometry: each pick becomes a joint origin { b, offset?, world? }.
 const minus = (a, b) => a.map((v, i) => v - b[i]);
 const dot = (a, b) => a.reduce((sum, v, i) => sum + v * b[i], 0);
@@ -111,6 +116,7 @@ async function place(params, { picks, edgePoint = "middle", direction = "out", t
       made.push(id);
       const { error } = await physcad.features.get(id);
       if (error) throw new Error(error);
+      await setMaterial(id);
       // PhysCAD joints a body to a fixed place only from a component of its own.
       if (world) await physcad.commands.run("component.fromBodies", { bodies: [id] });
       const joint = {
@@ -136,7 +142,7 @@ async function place(params, { picks, edgePoint = "middle", direction = "out", t
 physcad.commands.register({
   id: "aluminumExtrusionGenerator",
   title: "Aluminum Extrusion Generator",
-  description: "Generate a T-slot or V-slot aluminum extrusion running along +Z, its reference point on the origin; or, with picks, one rigidly jointed by that point to each thing picked.",
+  description: "Generate a T-slot or V-slot aluminum extrusion running along +Z, its reference point on the origin; or, with picks, one rigidly jointed by that point to each thing picked. New bodies are Aluminum 6061-T6.",
   params: {
     type: "object",
     properties: {
@@ -173,6 +179,7 @@ physcad.commands.register({
       : await physcad.features.add("extrusion", params);
     const { error } = await physcad.features.get(id);
     if (error) throw new Error(error);
+    if (!args.id) await setMaterial(id);
     await physcad.storage.set("last", params);
     return { id, ...params };
   },

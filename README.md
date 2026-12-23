@@ -2,7 +2,8 @@
 
 A PhysCAD plugin that makes T-slot or V-slot aluminum extrusions: 20, 30 or 40 mm series, 1 to 4 cells each way,
 any length up to 6000 mm, with an optional center bore. Each one is a single timeline feature;
-double-click its tile to edit it.
+double-click its tile to edit it. New bodies are given the material Aluminum 6061-T6; editing one keeps
+whatever material it has by then.
 
 ![Two extrusions jointed to a plate: one standing on its corner, one lying flat along its edge](docs/jointed-extrusions.png)
 
