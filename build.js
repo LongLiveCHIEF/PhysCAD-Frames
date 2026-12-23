@@ -1,13 +1,15 @@
-// Builds one T-slot extrusion (runs in PhysCAD's engine sandbox: pure, no `physcad`).
+// Builds one T-slot or V-slot extrusion (runs in PhysCAD's engine sandbox: pure, no `physcad`).
 /// <reference path="./physcad-plugin.d.ts" />
 
 // Nominal dimensions per series, mm. Makers differ slightly: check yours before relying on a fit.
 //   open: slot opening    lip: thickness of the slot's lips   inner: pocket width behind the lips
 //   depth: slot depth from the face   web: diagonal web thickness   radius: outer corners
+//   mouth: V-slot only, the V's width at the face; its 45-degree sides narrow to `open`. 20 follows
+//   the usual 2020 V-slot figures; 30 and 40 are scaled guesses, as makers have no common size.
 const SERIES = {
-  20: { open: 6.2, lip: 1.8, inner: 11, depth: 6.1, web: 1.5, radius: 1.5 },
-  30: { open: 8.2, lip: 2.2, inner: 16.5, depth: 9, web: 2, radius: 2 },
-  40: { open: 8.2, lip: 4.5, inner: 20, depth: 12.3, web: 2.5, radius: 2.5 },
+  20: { open: 6.2, lip: 1.8, inner: 11, depth: 6.1, web: 1.5, radius: 1.5, mouth: 9.16 },
+  30: { open: 8.2, lip: 2.2, inner: 16.5, depth: 9, web: 2, radius: 2, mouth: 11.6 },
+  40: { open: 8.2, lip: 4.5, inner: 20, depth: 12.3, web: 2.5, radius: 2.5, mouth: 14 },
 };
 
 // Half of a slot pocket as [distance from the slot's centreline, depth from the face], lip to floor.
@@ -22,11 +24,16 @@ function pocket(size, s) {
 }
 
 function build(params, api) {
-  const { series, columns, rows, length, bore } = params;
+  // Extrusions made before there was a choice have no profile: they're T-slot.
+  const { profile = "t", series, columns, rows, length, bore } = params;
   const s = SERIES[series];
   if (!s) throw new Error("Unknown series: " + series);
   const size = Number(series), W = columns * size, H = rows * size, r = s.radius;
   const half = pocket(size, s);
+  // Half of the slot's opening, face to lip, as in pocket().
+  const o = s.open / 2, m = s.mouth / 2;
+  const opening = profile === "v" ? [[m, 0], [o, m - o], [o, s.lip]] : [[o, 0], [o, s.lip]];
+  const slot = [...opening, ...half];
 
   // The outline, counter-clockwise. Each side is drawn as [along, inward] and mapped into place.
   const sides = [
@@ -39,11 +46,9 @@ function build(params, api) {
   sides.forEach((side, i) => {
     const pts = [[r, 0]];
     for (let c = 0; c < side.n; c++) {
-      const mid = (c + 0.5) * size, o = s.open / 2;
-      pts.push([mid - o, 0], [mid - o, s.lip]);
-      for (const [x, d] of half) pts.push([mid - x, d]);
-      for (const [x, d] of [...half].reverse()) pts.push([mid + x, d]);
-      pts.push([mid + o, s.lip], [mid + o, 0]);
+      const mid = (c + 0.5) * size;
+      for (const [x, d] of slot) pts.push([mid - x, d]);
+      for (const [x, d] of [...slot].reverse()) pts.push([mid + x, d]);
     }
     pts.push([side.len - r, 0]);
     const world = pts.map(([a, d]) => side.at(a, d));
@@ -73,7 +78,7 @@ function build(params, api) {
   return {
     bodies: [{
       id: "extrusion",
-      name: `Extrusion ${W}x${H}x${Math.round(length * 100) / 100}`,
+      name: `${profile === "v" ? "V-slot" : "T-slot"} extrusion ${W}x${H}x${Math.round(length * 100) / 100}`,
       solid: cutters.length ? { op: "cut", solids: [blank, ...cutters] } : blank,
     }],
   };

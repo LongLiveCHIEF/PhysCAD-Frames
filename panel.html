@@ -2,7 +2,8 @@
 <html>
 <head><style>.hint { margin: 2px 12px 6px; }</style></head>
 <body>
-  <p class="hint note" data-tx="T-slot extrusion along Z, centered on the origin.">T-slot extrusion along Z, centered on the origin.</p>
+  <p class="hint note" data-tx="Extrusion along Z, centered on the origin.">Extrusion along Z, centered on the origin.</p>
+  <pc-row label="Profile"><pc-segmented id="profile" value="t"><button value="t">T-slot</button><button value="v">V-slot</button></pc-segmented></pc-row>
   <pc-row label="Series"><pc-segmented id="series" value="20"><button value="20">20</button><button value="30">30</button><button value="40">40</button></pc-segmented></pc-row>
   <pc-row label="Columns (X)"><pc-number id="columns" kind="number" value="1" min="1" max="4" step="1"></pc-number></pc-row>
   <pc-row label="Rows (Y)"><pc-number id="rows" kind="number" value="1" min="1" max="4" step="1"></pc-number></pc-row>

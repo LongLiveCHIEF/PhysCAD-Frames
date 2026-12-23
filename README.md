@@ -1,11 +1,12 @@
 # Aluminum Extrusion Generator
 
-A PhysCAD plugin that makes T-slot aluminum extrusions: 20, 30 or 40 mm series, 1 to 4 cells each way,
+A PhysCAD plugin that makes T-slot or V-slot aluminum extrusions: 20, 30 or 40 mm series, 1 to 4 cells each way,
 any length up to 6000 mm, with an optional center bore. Each one is a single timeline feature,
 centered on the origin and running along +Z; double-click its tile to edit it.
 
 Slot dimensions are nominal (the `SERIES` table in build.js). Makers differ slightly: check them
-against your supplier's drawing before relying on a fit.
+against your supplier's drawing before relying on a fit. The V-slot opening is only a scaled guess for
+the 30 and 40 series; many "4040 V-slot" parts are really the 20 series with 2 columns and 2 rows.
 
 - plugin.json: its name, id, permissions, panels and the "extrusion" feature.
 - build.js: the geometry. main.js: the commands and input checks. panel.html / panel.js: the panel.
