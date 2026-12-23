@@ -2,7 +2,7 @@
 
 ## Tools
 
-The project's tools (Node, npm and the GitHub CLI) are listed in mise.toml. With [mise](https://mise.jdx.dev) installed:
+The project's tools (Node, npm, the GitHub CLI, Commitizen and commit-and-tag-version) are listed in mise.toml. With [mise](https://mise.jdx.dev) installed:
 
 ```sh
 mise trust
@@ -11,35 +11,45 @@ mise install
 
 ## Commits and versions
 
-- Commits follow [Conventional Commits](https://www.conventionalcommits.org), as Commitizen writes them: `feat: …`, `fix: …`, `docs: …`.
-- Versions follow [Semantic Versioning](https://semver.org). Each one has its own section in CHANGELOG.md.
+Commits follow [Conventional Commits](https://www.conventionalcommits.org), as Commitizen writes them. Versions follow
+[Semantic Versioning](https://semver.org) and are worked out from the commits since the last release:
+
+| Commit | Next version | In the changelog |
+| --- | --- | --- |
+| `feat: …` | minor: 0.2.0 → 0.3.0 | yes |
+| `fix: …`, `perf: …`, `revert: …` | patch: 0.2.0 → 0.2.1 | yes |
+| `feat!: …`, or a `BREAKING CHANGE:` footer | major: 1.2.0 → 2.0.0 (minor before 1.0.0) | yes |
+| `docs: …`, `chore: …`, `build: …` and others | no release | no |
+
+The first line of a commit becomes its line in the changelog, so write it for the plugin's users. Don't edit `version` in
+plugin.json or add versions to CHANGELOG.md by hand: releasing does both. Its settings are in .versionrc.mjs.
 
 ## Releasing
 
-Releasing needs push access to the repository, and the GitHub CLI signed in (`gh auth login`).
+Releasing needs the GitHub CLI signed in (`gh auth login`), and permission to push to `main`.
 
-1. Raise `version` in plugin.json.
-2. Add a section for it to the top of CHANGELOG.md, headed `## 1.2.3 (2026-01-31)`. It becomes the release notes.
-3. Merge both into `main`, then switch to `main` and pull.
-4. Check it. This builds the package and shows the release notes, but tags and publishes nothing:
+1. Merge the changes into `main`, then switch to `main` and pull.
+2. Check it. This shows the next version and its release notes and builds the package, but commits, tags and publishes nothing:
 
    ```sh
    mise run release --dry-run
    ```
 
-5. Install the built `.physcadplugin` file from `dist/` in PhysCAD and try it.
-6. Publish it:
+3. Install the built `.physcadplugin` file from `dist/` in PhysCAD and try it.
+4. Publish it:
 
    ```sh
    mise run release
    ```
 
-The task tags the commit `v1.2.3`, pushes the tag, and creates a GitHub release with the `.physcadplugin` file attached.
-A version with a suffix, such as `1.2.3-beta.1`, is marked as a pre-release.
+The task updates plugin.json and CHANGELOG.md in a `chore(release): 1.2.3` commit, tags it `v1.2.3`, and pushes both
+straight to `main`. Then it creates a GitHub release with those changes as its notes and the `.physcadplugin` file attached.
 
-It stops before tagging if you are not on `main`, have uncommitted changes, are not level with `origin/main`, have no
-changelog section for the version, or have released the version already. If it stops between tagging and publishing,
-run it again on the same commit and it carries on from there.
+To choose the version yourself, add `--release-as` with a version, or `major`, `minor` or `patch`. Version 1.0.0 has to
+be chosen this way. A version with a suffix, such as `--release-as 1.2.3-beta.1`, is marked as a pre-release.
+
+It stops before changing anything if you are not on `main`, have uncommitted changes, are not level with `origin/main`,
+or there is nothing to release. If it stops after pushing but before publishing, run it again and it carries on from there.
 
 The package holds only the files listed in `FILES` in tasks/release.mjs. Add any new file the plugin needs to that list.
 
