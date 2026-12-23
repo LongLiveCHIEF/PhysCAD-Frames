@@ -2,6 +2,10 @@
 node = "26"
 npm = "12"
 gh = "latest"
+"npm:commitizen" = "latest"
+"npm:commit-and-tag-version" = "latest"
+"npm:cz-conventional-changelog" = "latest"
+
 
 [task_config]
 includes = ["tasks"]
