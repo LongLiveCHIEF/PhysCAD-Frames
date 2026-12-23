@@ -2,3 +2,6 @@
 node = "26"
 npm = "12"
 gh = "latest"
+
+[task_config]
+includes = ["tasks"]
