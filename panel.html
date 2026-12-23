@@ -17,13 +17,21 @@
   <pc-row label="Rows (Y)"><pc-number id="rows" kind="number" value="1" min="1" max="4" step="1"></pc-number></pc-row>
   <pc-row label="Length" id="lengthRow"><pc-number id="length" kind="length" value="100" min="0.1" max="6000"></pc-number></pc-row>
   <pc-row label="Center bore"><pc-number id="bore" kind="length" value="4.2" min="0" max="13" step="0.1"></pc-number></pc-row>
+  <div id="bodyOptions">
+    <pc-row label="Place on" id="onRow"><pc-segmented id="on" value="origin"><button value="origin">Origin</button><button value="picked">Picked geometry</button></pc-segmented></pc-row>
+    <pc-row label="Point on edge" id="edgeRow"><pc-segmented id="edgePoint" value="middle"><button value="start">Start</button><button value="middle">Middle</button><button value="end">End</button></pc-segmented></pc-row>
+    <pc-row label="Direction" id="directionRow"><pc-segmented id="direction" value="out"><button value="out">Out</button><button value="in">In</button><button value="flat">Flat</button></pc-segmented></pc-row>
+    <pc-row label="Turn" id="turnRow"><pc-number id="turn" kind="angle" value="0" step="90"></pc-number></pc-row>
+    <p class="hint note" id="bodyHint"></p>
+    <pc-row label="Along length"><pc-segmented id="along" value="start"><button value="start">Start</button><button value="middle">Middle</button><button value="end">End</button></pc-segmented></pc-row>
+  </div>
   <div id="sketchOptions" hidden>
     <pc-row label="Place in"><pc-segmented id="target" value="new"><button value="new">New sketch</button><button value="existing">Existing sketch</button></pc-segmented></pc-row>
     <pc-row label="Plane" id="planeRow"><pc-segmented id="plane" value="XY"><button value="XY">XY</button><button value="XZ">XZ</button><button value="YZ">YZ</button><button value="pick">Picked</button></pc-segmented></pc-row>
     <p class="hint note" id="placeHint"></p>
-    <svg id="preview" role="img" aria-label="Profile preview: click a point to use it as the reference point"></svg>
-    <p class="hint note" id="refHint"></p>
   </div>
+  <svg id="preview" role="img" aria-label="Profile preview: click a point to use it as the reference point"></svg>
+  <p class="hint note" id="refHint"></p>
   <div class="actions"><button id="openSketch" hidden>Open sketch</button><button id="blank" hidden>Blank sketch</button><button class="primary" id="make">Create</button></div>
   <script src="build.js"></script>
   <script src="panel.js"></script>
