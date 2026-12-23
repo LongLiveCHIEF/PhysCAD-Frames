@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "conventional-commit-message": {
+      "commit": "c620c95b9d99f723459357e8c0b765e4c356a91f",
+      "computedHash": "ca7c5705c61159b955cd3022f035c839bdded58e06b8641dd875df34e3919a44",
+      "skillPath": "skills/conventional-commit-message/SKILL.md",
+      "source": "conventional-changelog/conventional-changelog",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
