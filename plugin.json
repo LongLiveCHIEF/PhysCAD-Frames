@@ -25,7 +25,9 @@
     "jsconfig.json",
     "tsconfig.json",
     "README.md",
+    "CHANGELOG.md",
     "src/**",
+    "docs/**",
     "node_modules/**"
   ]
 }

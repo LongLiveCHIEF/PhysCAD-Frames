@@ -25,7 +25,7 @@ function pocket(size, s) {
 
 function build(params, api) {
   // Extrusions made before there was a choice have no profile: they're T-slot.
-  const { profile = "t", series, columns, rows, length, bore } = params;
+  const { profile = "t", series, columns, rows, length, bore, reference = [0, 0], along = "start" } = params;
   const s = SERIES[series];
   if (!s) throw new Error("Unknown series: " + series);
   const size = Number(series), W = columns * size, H = rows * size, r = s.radius;
@@ -74,7 +74,10 @@ function build(params, api) {
     if (q > 0) through(api.polygon(cavity.map(([x, d]) => [cx(c) + x, cy(q) - size / 2 + d])));
   }
 
-  const blank = { op: "extrude", profile: outline, h: length };
+  // The reference point is the body's own origin, so a joint made there holds when sizes change.
+  const at = [reference[0], reference[1], { start: 0, middle: length / 2, end: length }[along]];
+  const blank = { op: "extrude", profile: outline, h: length, move: [0, 0, 0] };
+  for (const s of [blank, ...cutters]) s.move = s.move.map((v, i) => v - at[i]);
   return {
     bodies: [{
       id: "extrusion",

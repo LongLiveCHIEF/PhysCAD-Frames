@@ -3,12 +3,12 @@
 // build.js is loaded before this, so a sketch gets exactly the outline a body would.
 /// <reference path="./physcad-plugin.d.ts" />
 const $ = (id) => /** @type {any} */ (document.getElementById(id));
-const FIELDS = ["profile", "series", "columns", "rows", "length", "bore"];
+const FIELDS = ["profile", "series", "columns", "rows", "length", "bore", "along"];
 const DEFAULT_BORE = { 20: 4.2, 30: 6.8, 40: 6.8 };
 const make = $("make");
 const feature = physcad.panel.feature;
 
-let reference = { at: [0, 0], label: "Center" }; // the profile's point that lands on the sketch point
+let reference = { at: [0, 0], label: "Center" }; // the profile's point that is placed
 let candidates = [];
 let picks = [];
 
@@ -20,6 +20,8 @@ const read = () => ({
   rows: Math.round($("rows").value),
   length: $("length").value,
   bore: $("bore").value,
+  along: $("along").value,
+  reference: reference.at,
 });
 const run = (extra) => physcad.commands.run("aluminumExtrusionGenerator", { ...read(), ...extra });
 const sketching = () => !feature && $("output").value === "sketch";
@@ -32,7 +34,7 @@ const curveApi = {
   polygon: (p) => p.map((a, i) => ({ line: [a, p[(i + 1) % p.length]] })),
 };
 function profileLoops() {
-  const { solid } = build({ ...read(), length: 1 }, curveApi).bodies[0];
+  const { solid } = build({ ...read(), length: 1, reference: [0, 0], along: "start" }, curveApi).bodies[0];
   return (solid.op === "cut" ? solid.solids : [solid]).map((s) =>
     s.op === "cylinder" ? [{ circle: [s.move[0], s.move[1], s.r] }] : s.profile);
 }
@@ -63,11 +65,10 @@ const dot = (at, r, cls) => `<circle class="${cls}" cx="${at[0]}" cy="${-at[1]}"
 let near = null, unit = 1; // unit: mm per pixel
 let zoom = 1, view = [0, 0], shown = ""; // view: the SVG point in the middle
 function draw() {
-  if (!sketching()) return;
   const { columns, rows, series } = read(), W = columns * series, H = rows * series;
   const loops = profileLoops();
   candidates = referencePoints(loops);
-  reference = candidates.find((c) => c.label === reference.label && samePoint(c.at, reference.at)) ?? candidates[0];
+  reference = candidates.find((c) => samePoint(c.at, reference.at) && (c.label === reference.label || !reference.label)) ?? candidates[0];
   near = null;
   const box = svg.getBoundingClientRect();
   if (!box.width) return;
@@ -112,7 +113,7 @@ svg.addEventListener("wheel", (e) => {
   draw();
 }, { passive: false });
 svg.addEventListener("pointerleave", () => { near = null; marks(); });
-svg.addEventListener("click", (e) => { reference = nearest(e) ?? reference; near = null; marks(); });
+svg.addEventListener("click", (e) => { const at = nearest(e); near = null; if (at) { reference = at; changed(); } else marks(); });
 
 // ---- What's picked in PhysCAD: sketch points to place at, or a face or plane to sketch on.
 const pickedPoints = () => picks.filter((p) => p.type === "point" && p.sketch === picks.find((q) => q.type === "point").sketch);
@@ -122,17 +123,36 @@ const pickedPlane = () => {
 };
 const pickedSketch = () => picks.find((p) => p.sketch)?.sketch;
 
+// What a body can be jointed to. Faces picked with points or edges only say which way is out.
+const isPlace = (p) => ["point", "vertex", "edge"].includes(p.type);
+const isSurface = (p) => p.type === "face" || (p.type === "plane" && /^(XY|XZ|YZ)$/.test(p.plane));
+const pickedPlaces = () => picks.some(isPlace) ? picks.filter(isPlace) : picks.filter(isSurface);
+const onPicked = () => !feature && !sketching() && $("on").value === "picked";
+function bodyHint() {
+  if (feature) return "The reference point stays where it is; the extrusion moves around it.";
+  if (!onPicked()) return "The reference point goes on the origin, the length along +Z.";
+  const n = pickedPlaces().length;
+  if (!n) return "Pick a face, edge, hole rim, sketch point or origin plane (Ctrl-click for more than one). For a corner, pick an edge that ends there.";
+  return `${n} picked: ${n > 1 ? "one extrusion is jointed to each" : "the extrusion is jointed there"} by its reference point.`
+    + (picks.some((p) => p.type === "vertex" || p.type === "edge") && !picks.some(isSurface) ? " Pick a face beside it too to choose which way is out." : "");
+}
+
 function layout() {
   const sketch = sketching(), existing = $("target").value === "existing";
   $("outputRow").hidden = !!feature;
   $("lengthRow").hidden = sketch;
   $("sketchOptions").hidden = !sketch;
+  $("bodyOptions").hidden = sketch;
+  $("onRow").hidden = !!feature;
+  $("edgeRow").hidden = !onPicked() || !picks.some((p) => p.type === "edge");
+  $("directionRow").hidden = $("turnRow").hidden = !onPicked();
+  $("bodyHint").textContent = bodyHint();
   $("planeRow").hidden = existing;
   $("blank").hidden = !sketch || existing;
   const points = pickedPoints().length;
   $("openSketch").hidden = !(sketch && existing && !points && pickedSketch());
   make.textContent = feature ? "Update" : !sketch ? "Create" : existing ? "Insert" : "Create sketch";
-  make.disabled = sketch && (existing ? !points : $("plane").value === "pick" && !pickedPlane());
+  make.disabled = onPicked() ? !pickedPlaces().length : sketch && (existing ? !points : $("plane").value === "pick" && !pickedPlane());
   $("blank").disabled = make.disabled;
   $("placeHint").textContent = existing
     ? points ? `${points} sketch point${points > 1 ? "s" : ""} picked: one profile goes on each.`
@@ -142,7 +162,7 @@ function layout() {
       : "The reference point goes on the sketch's origin. To place it on points of your own, start with a blank sketch.";
   draw();
 }
-const picked = (list) => { picks = list ?? []; if (sketching()) layout(); };
+const picked = (list) => { picks = list ?? []; if (!feature) layout(); };
 physcad.events.on("selectionChanged", (e) => picked(e.picks));
 
 async function insert(blank) {
@@ -172,24 +192,30 @@ async function changed() {
 }
 $("series").addEventListener("change", () => { $("bore").value = DEFAULT_BORE[$("series").value]; changed(); });
 for (const f of FIELDS) if (f !== "series") $(f).addEventListener("change", changed);
-for (const f of ["output", "target", "plane"]) {
+const CHOICES = ["output", "target", "plane", "on", "edgePoint", "direction", "turn"];
+for (const f of CHOICES) {
   $(f).addEventListener("change", () => { layout(); physcad.storage.set(f, $(f).value); });
 }
 make.addEventListener("click", () => busy(async () => {
   if (sketching()) return insert(false);
-  await run(feature ? { id: feature.id } : {});
+  await run(feature ? { id: feature.id }
+    : onPicked() ? { picks: picks.filter((p) => isPlace(p) || isSurface(p)), edgePoint: $("edgePoint").value, direction: $("direction").value, turn: $("turn").value } : {});
+  if (onPicked()) picks = []; // so a second click doesn't put another in the same place
   if (feature) await physcad.panel.close();
 }));
 $("blank").addEventListener("click", () => busy(() => insert(true)));
 $("openSketch").addEventListener("click", () => physcad.commands.run("sketch.edit", { id: pickedSketch() }).catch(fail));
 
 (async () => {
-  if (feature) show(feature.params);
+  if (feature) {
+    show(feature.params);
+    if (feature.params.reference) reference = { at: feature.params.reference };
+  }
   else {
-    show(await physcad.storage.get("last"));
-    for (const f of ["output", "target", "plane"]) $(f).value = (await physcad.storage.get(f)) ?? $(f).value;
+    show({ ...(await physcad.storage.get("last")), along: "start" }); // the reference point starts afresh
+    for (const f of CHOICES) $(f).value = (await physcad.storage.get(f)) ?? $(f).value;
     picks = (await physcad.model.selection()).selection ?? [];
   }
   layout();
 })().catch(fail);
-new ResizeObserver(() => draw()).observe(svg);
+new ResizeObserver(() => requestAnimationFrame(draw)).observe(svg);

@@ -1,16 +1,50 @@
 # Aluminum Extrusion Generator
 
 A PhysCAD plugin that makes T-slot or V-slot aluminum extrusions: 20, 30 or 40 mm series, 1 to 4 cells each way,
-any length up to 6000 mm, with an optional center bore. Each one is a single timeline feature,
-centered on the origin and running along +Z; double-click its tile to edit it.
+any length up to 6000 mm, with an optional center bore. Each one is a single timeline feature;
+double-click its tile to edit it. New bodies are given the material Aluminum 6061-T6; editing one keeps
+whatever material it has by then.
 
-It can also draw the profile as a sketch: in a new sketch, or on points picked in an existing one. The
-preview sets the reference point, the point of the profile that lands there: a corner, a midpoint or a
-center. A sketch is plain geometry: it doesn't follow the generator afterwards as a body does.
+![Two extrusions jointed to a plate: one standing on its corner, one lying flat along its edge](docs/jointed-extrusions.png)
+
+## Placing a body
+
+<img src="docs/panel-body.png" width="360" alt="The panel set to place a body on a picked edge">
+
+**Place on: Origin** puts the reference point on the origin, with the length along +Z.
+
+**Place on: Picked geometry** makes a rigid joint to whatever is picked in the model. Ctrl-click to pick
+several places: each gets its own extrusion.
+
+- Pick a face (its center), an edge, a hole's rim (its center), a sketch point or an origin plane.
+- For an edge, *Point on edge* chooses its start, middle or end; the start and end are the corners.
+  Corners can also be picked directly with PhysCAD's selection filter set to points.
+- An edge or corner uses the flat face beside it that faces up most. Pick another face beside it as well to use that one.
+- *Direction*: **Out** of the face, **In** through it, or **Flat** along it with the profile's top (+Y) side out.
+  *Turn* rotates it about the way out.
+
+The reference point is the point of the extrusion that lands there. Click it in the preview (a corner,
+a midpoint, a hole's or cavity's center; scroll to zoom), and use *Along length* to put it at the start, middle or
+end of the length. It stays put when the size is edited later, so the extrusion grows away from it.
+
+An extrusion jointed to a body follows that body. One placed on an origin plane, or on a point of a sketch that isn't
+on a body's face, is fixed in space and gets a component of its own, which PhysCAD needs for such a joint. A joint
+doesn't follow later changes to a sketch point's position.
+
+## Drawing a sketch
+
+<img src="docs/panel-sketch.png" width="360" alt="The panel set to draw a sketch"> <img src="docs/sketch.png" width="360" alt="A V-slot 40x20 profile drawn as a sketch">
+
+**Create as: Sketch** draws the profile in a new sketch, or on points picked in an existing one, by the same
+reference point. A sketch is plain geometry: it doesn't follow the generator afterwards as a body does.
+
+## Dimensions
 
 Slot dimensions are nominal (the `SERIES` table in build.js). Makers differ slightly: check them
 against your supplier's drawing before relying on a fit. The V-slot opening is only a scaled guess for
 the 30 and 40 series; many "4040 V-slot" parts are really the 20 series with 2 columns and 2 rows.
+
+## Development
 
 - plugin.json: its name, id, permissions, panels and the "extrusion" feature.
 - build.js: the geometry. main.js: the commands and input checks. panel.html / panel.js: the panel.
