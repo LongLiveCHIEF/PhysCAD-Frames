@@ -1,0 +1,14 @@
+<!doctype html>
+<html>
+<head><style>.hint { margin: 2px 12px 6px; }</style></head>
+<body>
+  <p class="hint note" data-tx="T-slot extrusion along Z, centered on the origin.">T-slot extrusion along Z, centered on the origin.</p>
+  <pc-row label="Series"><pc-segmented id="series" value="20"><button value="20">20</button><button value="30">30</button><button value="40">40</button></pc-segmented></pc-row>
+  <pc-row label="Columns (X)"><pc-number id="columns" kind="number" value="1" min="1" max="4" step="1"></pc-number></pc-row>
+  <pc-row label="Rows (Y)"><pc-number id="rows" kind="number" value="1" min="1" max="4" step="1"></pc-number></pc-row>
+  <pc-row label="Length"><pc-number id="length" kind="length" value="100" min="0.1" max="6000"></pc-number></pc-row>
+  <pc-row label="Center bore"><pc-number id="bore" kind="length" value="4.2" min="0" max="13" step="0.1"></pc-number></pc-row>
+  <div class="actions"><button class="primary" id="make" data-tx="Create">Create</button></div>
+  <script src="panel.js"></script>
+</body>
+</html>
