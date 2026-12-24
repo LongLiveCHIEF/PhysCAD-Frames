@@ -1,7 +1,7 @@
 {
   "id": "com.github.longlivechief.aluminum-extrusion-generator",
   "name": "Aluminum Extrusion Generator",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "Brian Vanderbusch",
   "description": "A physcad plugin that generates aluminum extrusion profiles based on user-defined parameters.",
   "apiVersion": 1,
