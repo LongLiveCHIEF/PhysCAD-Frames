@@ -51,12 +51,12 @@ function seat(body, names, picks) {
 }
 
 // A picked curve of a sketch: where on it to place, and which way it runs there (both [x, y]).
-function curvePlace(entities, id, edgePoint) {
+function curvePlace(entities, id, pointOn) {
   const e = entities.find((x) => x.id === id);
   if (!e) throw new Error(physcad.tx("Something picked isn't in the model any more: pick it again"));
   if (e.kind === "circle") return { at: e.c, dir: [1, 0] };
   if (e.kind !== "line" && e.kind !== "arc") throw new Error(physcad.tx("Of a sketch's curves, only lines, arcs and circles can be picked"));
-  const line = e.kind === "line";
+  const line = e.kind === "line", edgePoint = pointOn(line);
   return {
     length: line ? Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]) : undefined,
     at: edgePoint !== "middle" ? e[edgePoint === "start" ? "a" : "b"] : line ? e.a.map((v, i) => (v + e.b[i]) / 2) : arcCenter(e),
@@ -72,7 +72,8 @@ async function roundCenter(body, edge) {
   return p.map((c, i) => c + v[i] / (2 * dot(n, n)));
 }
 
-async function findTargets(picks, edgePoint, direction) {
+// pointOn(straight): which point of an edge or sketch line to place on.
+async function findTargets(picks, pointOn, direction) {
   // Faces picked along with points or edges only say which way is out.
   const places = picks.filter((p) => ["point", "vertex", "edge", "entity"].includes(p.type));
   const used = places.length ? places : picks.filter((p) => p.type === "face" || (p.type === "plane" && PLANES[p.plane]));
@@ -85,7 +86,7 @@ async function findTargets(picks, edgePoint, direction) {
     if (p.type === "vertex" && !p.body) { found.push(fixedAt(p.at, ...PLANES.XY)); continue; }
     if (p.type === "point" || p.type === "entity") {
       const s = await once("sketch.get", { sketch: p.sketch });
-      const { at: [x, y], dir, length } = p.type === "entity" ? curvePlace(s.entities, p.id, edgePoint)
+      const { at: [x, y], dir, length } = p.type === "entity" ? curvePlace(s.entities, p.id, pointOn)
         : { at: pointAt(s.entities, p.ref), dir: [1, 0] };
       const { origin, xDir, normal } = s.frame, yDir = cross(normal, xDir);
       const at = origin.map((o, i) => o + x * xDir[i] + y * yDir[i]);
@@ -115,7 +116,7 @@ async function findTargets(picks, edgePoint, direction) {
     const face = seat(body, touching.flatMap((e) => e.faces), picks);
     const edge = touching.find((e) => face && e.faces.includes(face.name)) ?? touching[0];
     const at = p.type === "vertex" ? ["start", "end"][ends(edge)]
-      : edgePoint !== "middle" && edge.endpoints ? edgePoint : edge.curve === "circle" ? "center" : "mid";
+      : pointOn(edge.curve === "line") !== "middle" && edge.endpoints ? pointOn(edge.curve === "line") : edge.curve === "circle" ? "center" : "mid";
     const place = at === "center" ? await roundCenter(p.body, edge.key) : at === "mid" ? edge.midpoint : edge.endpoints[at === "start" ? 0 : 1];
     const straight = edge.curve === "line";
     found.push({
@@ -137,14 +138,16 @@ const DIRECTIONS = {
 };
 
 // Checks the choices of where to place, and works out each target and the params for it.
-async function placements(params, { picks, edgePoint = "middle", direction = "out", turn = 0, matchLength = false }) {
+async function placements(params, { picks, edgePoint, direction = "out", turn = 0, matchLength = false }) {
   if (!DIRECTIONS[direction]) throw new Error(physcad.tx("The direction must be out, in or flat"));
   if (!Number.isFinite(turn)) throw new Error(physcad.tx("The turn must be an angle in degrees"));
-  if (!["start", "middle", "end"].includes(edgePoint)) throw new Error(physcad.tx("The point on an edge must be start, middle or end"));
-  return (await findTargets(picks, edgePoint, direction)).map((target) => {
+  if (edgePoint !== undefined && !["start", "middle", "end"].includes(edgePoint)) throw new Error(physcad.tx("The point on an edge must be start, middle or end"));
+  // Lying along something straight, the extrusion's start, middle or end is at the same point of that.
+  const pointOn = (straight) => edgePoint ?? (direction === "flat" && straight ? params.along : "middle");
+  return (await findTargets(picks, pointOn, direction)).map((target) => {
     if (!matchLength || !target.length) return { target, own: params };
     // Lying along what it matches, it runs from one end to the other.
-    return { target, own: checked({ ...params, length: target.length, along: direction === "flat" ? edgePoint : params.along }) };
+    return { target, own: checked({ ...params, length: target.length, along: direction === "flat" ? pointOn(true) : params.along }) };
   });
 }
 
@@ -308,7 +311,7 @@ physcad.commands.register({
       reference: { type: "array", items: { type: "number" }, description: "The profile's point [x, y] that is placed, mm from its center (default [0, 0])" },
       along: { type: "string", enum: ["start", "middle", "end"], description: "Where along the length that point is (default start)" },
       picks: { type: "array", items: { type: "object" }, description: "Place on these, as selection.get gives them: faces, edges, corners (vertex), sketch lines, arcs and circles (entity), sketch points, origin planes. A face given with edges or corners says which way is out" },
-      edgePoint: { type: "string", enum: ["start", "middle", "end"], description: "With edges or sketch lines in picks: which point of it (default middle; the center of a round one)" },
+      edgePoint: { type: "string", enum: ["start", "middle", "end"], description: "With edges or sketch lines in picks: which point of it the extrusion is placed on (default: with direction flat on a straight one, the same as along; otherwise the middle, or the center of a round one)" },
       direction: { type: "string", enum: ["out", "in", "flat"], description: "With picks: runs out of the face, into it, or flat along it, and along a picked edge or sketch line, with its +Y side out (default out)" },
       turn: { type: "number", description: "With picks: turn about the way out, degrees (default 0)" },
       matchLength: { type: "boolean", description: "With picks: on straight edges and sketch lines, use their own length instead of length; with direction flat it runs end to end (default false)" },

@@ -30,16 +30,20 @@ length runs straight out of it: **XY** along +Z, **XZ** along −Y or **YZ** alo
 extrusion: editing one keeps where it is.
 
 **Place on: Picked geometry** puts an extrusion on each thing in the *Geometry* list. While **+** is on, whatever is clicked in the model is added to the list. The **×** beside a row removes it and
-**Clear** empties the list. Turn **+** off to click around the model without adding anything.
+**Clear** empties the list. Click **+** to turn it off and click around the model without adding anything; the empty list then says
+"Picking is off". Choosing *Picked geometry* turns it back on.
 
 - Pick a face (its center), an edge, a hole's rim (its center), a line, arc or circle of a sketch, a sketch point or an
   origin plane. Splines and other sketch curves can't be used.
-- To run an extrusion along a sketch line or edge, choose *Direction* **Flat** and *Length from* **Picked edges**: it then
+- Picking a line of a sketch runs the extrusion along it, at the line's length: *Direction* changes to **Flat**, *Turn* to 0° and
+  *Length from* to **Picked edges**. Change any of them to place it differently. Your own choices come back once no line is in the list.
+- To run an extrusion along a body's edge, choose *Direction* **Flat** and *Length from* **Picked edges**: it then
   spans it from end to end.
 - *Length from*: **Set length** uses the *Length* box for all of them; **Picked edges** gives each extrusion the length of
   the straight edge or sketch line it's on. Anything else picked has no length to match and uses the *Length* box.
-- For an edge or a sketch line, *Point on edge* chooses its start, middle or end; the start and end are the corners.
-  Corners can also be picked directly with PhysCAD's selection filter set to points.
+- *Along length* chooses the point along the extrusion that is placed: its **Start**, **Middle** or **End**. On an edge or a sketch
+  line it goes at the middle. Lying **Flat** at a set length, it lines up with the same point of the line instead, start to start.
+  To place on a corner, pick it with PhysCAD's selection filter set to points.
 - An edge or corner uses the flat face beside it that faces up most. Pick another face beside it as well to use that one.
 - *Direction*: **Out** of the face, **In** through it, or **Flat** along it with the profile's top (+Y) side out.
   *Turn* rotates it about the way out.
