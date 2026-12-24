@@ -373,7 +373,7 @@ function pointsAt(entities, points) {
 physcad.commands.register({
   id: "extrusionSketch",
   title: "Aluminum Extrusion Sketch",
-  description: "Used by the panel: draw an extrusion profile's curves in a new sketch (plane) or at points of an existing one (sketch, points). No curves: a blank sketch.",
+  description: "Used by the panel: draw an extrusion profile's curves in a new sketch (plane) or at points of an existing one (sketch, points).",
   params: {
     type: "object",
     properties: {
@@ -394,10 +394,8 @@ physcad.commands.register({
       targets = pointsAt(entities, points);
     } else {
       ({ id } = await physcad.commands.run("sketch.create", { plane }));
-      if (curves.length) {
-        const name = `${profile === "v" ? "V-slot" : "T-slot"} ${columns * series}x${rows * series} sketch`;
-        await physcad.commands.run("feature.rename", { id, name });
-      }
+      const name = `${profile === "v" ? "V-slot" : "T-slot"} ${columns * series}x${rows * series} sketch`;
+      await physcad.commands.run("feature.rename", { id, name });
     }
     if (curves.length) {
       const entities = targets.flatMap(([x, y]) => {

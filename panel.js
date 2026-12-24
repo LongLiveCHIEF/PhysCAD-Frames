@@ -365,18 +365,16 @@ function layout() {
   $("directionRow").hidden = $("turnRow").hidden = !onPicked();
   $("bodyHint").textContent = bodyHint();
   $("planeRow").hidden = existing;
-  $("blank").hidden = !sketch || existing;
   const points = pickedPoints().length;
   $("openSketch").hidden = !(sketch && existing && !points && pickedSketch());
   make.textContent = feature ? "Update" : !sketch ? "Create" : existing ? "Insert" : "Create sketch";
   make.disabled = onPicked() ? !pickedPlaces().length : sketch && (existing ? !points : $("plane").value === "pick" && !pickedPlane());
-  $("blank").disabled = make.disabled;
   $("placeHint").textContent = existing
     ? points ? `${points} sketch point${points > 1 ? "s" : ""} picked: one profile goes on each.`
       : "In an open sketch, pick the points to place the profile on (Ctrl-click for more than one)."
     : $("plane").value === "pick"
       ? pickedPlane() ? "Sketches on the picked face or plane, at the sketch's origin." : "Pick a flat face or a plane."
-      : "The reference point goes on the sketch's origin. To place it on points of your own, start with a blank sketch.";
+      : "The reference point goes on the sketch's origin. To place it on points of your own, draw them in a sketch and choose Existing sketch.";
   draw();
 }
 function picked(list) {
@@ -388,12 +386,12 @@ function picked(list) {
 }
 physcad.events.on("selectionChanged", (e) => picked(e.picks));
 
-async function insert(blank) {
-  const existing = !blank && $("target").value === "existing";
+async function insert() {
+  const existing = $("target").value === "existing";
   // Read before the preview goes: undoing it can change what is selected.
   const args = {
     ...read(),
-    curves: blank ? [] : profileLoops().flat(),
+    curves: profileLoops().flat(),
     reference: reference.at,
     ...(existing
       ? { sketch: pickedPoints()[0].sketch, points: pickedPoints().map((p) => p.ref) }
@@ -403,15 +401,14 @@ async function insert(blank) {
   await physcad.commands.run("extrusionSketch", args);
   picks = []; // so a second click doesn't put another profile on the same points
   held = true;
-  if (blank) $("target").value = "existing";
 }
 async function busy(work) {
   await previewing;
   working = true;
-  make.disabled = $("blank").disabled = true;
+  make.disabled = true;
   try { await work(); }
   catch (e) { await fail(e); }
-  finally { make.disabled = $("blank").disabled = false; working = false; layout(); preview(); }
+  finally { make.disabled = false; working = false; layout(); preview(); }
 }
 
 async function changed() {
@@ -429,7 +426,7 @@ for (const f of CHOICES) {
 }
 make.addEventListener("click", () => busy(async () => {
   await adding;
-  if (sketching()) return insert(false);
+  if (sketching()) return insert();
   if (onPicked() && (await physcad.document.current()).id !== home) { addPicked(); throw new Error("The geometry was picked in another document: pick it again"); }
   // The draft goes first, in a step of its own: undoing the extrusions mustn't bring it back.
   if (draftId) await endPreview();
@@ -440,7 +437,6 @@ make.addEventListener("click", () => busy(async () => {
   if (onPicked()) { picks = []; remove(geometry); } // so a second click doesn't put another in the same place
   if (feature) await physcad.panel.close();
 }));
-$("blank").addEventListener("click", () => busy(() => insert(true)));
 $("openSketch").addEventListener("click", () => physcad.commands.run("sketch.edit", { id: pickedSketch() }).catch(fail));
 
 (async () => {
