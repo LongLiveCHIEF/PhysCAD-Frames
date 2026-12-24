@@ -315,7 +315,7 @@ function showGeometry() {
   const counts = new Map();
   for (const p of geometry) { const { kind } = names.get(keyOf(p)); counts.set(kind, (counts.get(kind) ?? 0) + 1); }
   const [text, toggle] = $("count").children;
-  text.textContent = [...counts].map(([kind, n]) => `${n} ${kind}${n > 1 ? "s" : ""}`).join(", ") || "Nothing picked";
+  text.textContent = [...counts].map(([kind, n]) => `${n} ${kind}${n > 1 ? "s" : ""}`).join(", ") || (picking ? "Nothing picked" : "Picking is off: press + to pick");
   toggle.textContent = geometry.length ? listed ? " \u00b7 hide the list" : " \u00b7 show the list" : "";
   $("count").setAttribute("aria-expanded", String(listed));
   $("picked").hidden = !listed || !geometry.length;
@@ -423,7 +423,7 @@ $("series").addEventListener("change", () => { $("bore").value = DEFAULT_BORE[$(
 for (const f of FIELDS) if (f !== "series") $(f).addEventListener("change", changed);
 const CHOICES = ["output", "target", "plane", "on", "bodyPlane", "edgePoint", "direction", "turn", "lengthFrom"];
 for (const f of CHOICES) {
-  $(f).addEventListener("change", () => { held = false; layout(); if (f === "on" || f === "output") addPicked(); else preview(); physcad.storage.set(f, $(f).value); });
+  $(f).addEventListener("change", () => { held = false; if (f === "on" && onPicked()) picking = true; layout(); if (f === "on" || f === "output") addPicked(); else preview(); physcad.storage.set(f, $(f).value); });
 }
 make.addEventListener("click", () => busy(async () => {
   await adding;

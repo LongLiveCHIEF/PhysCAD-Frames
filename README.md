@@ -30,7 +30,8 @@ length runs straight out of it: **XY** along +Z, **XZ** along −Y or **YZ** alo
 extrusion: editing one keeps where it is.
 
 **Place on: Picked geometry** puts an extrusion on each thing in the *Geometry* list. While **+** is on, whatever is clicked in the model is added to the list. The **×** beside a row removes it and
-**Clear** empties the list. Turn **+** off to click around the model without adding anything.
+**Clear** empties the list. Click **+** to turn it off and click around the model without adding anything; the empty list then says
+"Picking is off". Choosing *Picked geometry* turns it back on.
 
 - Pick a face (its center), an edge, a hole's rim (its center), a line, arc or circle of a sketch, a sketch point or an
   origin plane. Splines and other sketch curves can't be used.
