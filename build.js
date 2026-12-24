@@ -87,7 +87,7 @@ function extrusion(params, api) {
 // poses: where to put it, as { o, x, y, z } (its origin and axes in the document); none: at the origin.
 // The panel's preview (draft) is one feature with a body for each thing picked, each with its own length and along.
 function build(params, api) {
-  const poses = params.poses?.length ? params.poses : [null];
+  const poses = params.poses?.length || params.draft ? params.poses : [null]; // a draft can be of nothing
   return {
     bodies: poses.map((pose, i) => {
       const { name, solid } = extrusion({ ...params, length: pose?.length ?? params.length, along: pose?.along ?? params.along }, api);

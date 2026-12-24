@@ -192,9 +192,13 @@ async function place(params, args) {
 // it's no longer wanted. (PhysCAD can only preview changes to a feature that is in the document.)
 const drafts = async () => (await physcad.features.list()).filter((f) => f.params.draft).map((f) => f.id);
 const wholeDocument = async () => JSON.stringify(await physcad.commands.run("document.getJson", {}));
+let tool = null; // PhysCAD's tool in use
+physcad.events.on("toolChanged", (e) => { tool = e.tool; });
 async function endDraft() {
   if (!(await drafts()).length) return;
   await physcad.features.endPreview();
+  // Undo would put a tool in use down, or take back a step of it.
+  if (tool) { for (const id of await drafts()) await physcad.commands.run("timeline.delete", { id }); return; }
   // Picking things is undone a step at a time too: go back past that, but not past a change to the model.
   const before = await wholeDocument();
   let steps = 0;
@@ -212,18 +216,71 @@ let drafting = Promise.resolve(); // one at a time: the panel may close while on
 physcad.commands.register({
   id: "extrusionPreview",
   title: "Aluminum Extrusion Preview",
-  description: "Used by the panel: show what aluminumExtrusionGenerator would place on these picks, or without picks take that away.",
-  params: { type: "object", properties: { picks: { type: "array", items: { type: "object" } } } },
+  description: "Used by the panel: show what aluminumExtrusionGenerator would place on these picks, or the profile extrusionSketch would draw (frame, or sketch and points). With neither, take that away.",
+  params: {
+    type: "object",
+    properties: {
+      picks: { type: "array", items: { type: "object" } },
+      frame: { type: "object", description: "A new sketch's axes, as sketchFrame gives them" },
+      sketch: { type: "string" },
+      points: { type: "array", items: { type: "object" } },
+      hide: { type: "boolean", description: "Show nothing for now, without the undo that taking it away takes" },
+    },
+  },
   run: (args) => (drafting = drafting.catch(() => {}).then(() => showDraft(args))),
 });
-async function showDraft(args) {
-  if (!args.picks?.length) { await endDraft(); return { id: null, missing: 0 }; }
-  const params = checked(args), { direction = "out", turn = 0 } = args;
-  const all = await placements(params, args);
-  const poses = all.flatMap(({ target, own }) => {
+// The axes a new sketch gets on a face or construction plane: only PhysCAD knows, so one is made and undone.
+// It's a command of its own because a change made after an undo in one command joins the person's last step.
+physcad.commands.register({
+  id: "sketchFrame",
+  title: "Aluminum Extrusion Sketch Axes",
+  description: "Used by the panel: a new sketch's origin, xDir and normal on a plane, or null.",
+  params: { type: "object", properties: { plane: { description: "As for extrusionSketch" } } },
+  run: ({ plane }) => (drafting = drafting.catch(() => {}).then(() => sketchFrame(plane))),
+});
+async function sketchFrame(plane) {
+  if (PLANES[plane]) return { origin: [0, 0, 0], xDir: PLANES[plane][0], normal: PLANES[plane][1] };
+  if (tool) return null;
+  if (plane.face) {
+    const { faces } = await physcad.commands.run("inspect.body", { body: plane.body });
+    if (faces.find((f) => f.name === plane.face)?.surface !== "plane") return null;
+  }
+  const on = plane.face ? { type: "face", face: plane, upright: true } : { type: "plane", plane };
+  const { results } = await physcad.commands.run("edit.applyOps", { ops: [{ op: "addFeature", feature: { type: "sketch", name: "Preview", plane: on } }] });
+  try { return (await physcad.commands.run("sketch.get", { sketch: results[0].id })).frame ?? null; }
+  finally { await physcad.commands.run("edit.undo", {}); }
+}
+
+// A sketch is shown as a thin plate of its profile, half on each side of the sketch's plane.
+const PLATE = 0.2;
+async function sketchPoses({ frame, sketch, points }) {
+  let at = [[0, 0]];
+  if (sketch) {
+    const s = await physcad.commands.run("sketch.get", { sketch });
+    frame = s.frame;
+    at = pointsAt(s.entities, points);
+  }
+  if (!frame) return [];
+  const { origin, xDir: x, normal: z } = frame, y = cross(z, x);
+  return at.map(([u, v]) => ({ o: origin.map((c, i) => c + u * x[i] + v * y[i]), x, y, z, length: PLATE, along: "middle" }));
+}
+async function bodyPoses(params, args) {
+  const { direction = "out", turn = 0 } = args;
+  return (await placements(params, args)).map(({ target, own }) => {
     const pose = poseOn(target, direction, turn);
-    return pose ? [{ ...pose, length: own.length, along: own.along }] : [];
-  }).slice(0, 100);
+    return pose && { ...pose, length: own.length, along: own.along };
+  });
+}
+async function showDraft(args) {
+  if (args.hide) {
+    const [id = null] = await drafts();
+    if (id) await physcad.features.update(id, { ...checked(args), poses: [], draft: true }, { preview: true });
+    return { id, missing: 0 };
+  }
+  const sketched = args.frame || args.sketch;
+  if (!sketched && !args.picks?.length) { await endDraft(); return { id: null, missing: 0 }; }
+  const params = checked(args), all = sketched ? await sketchPoses(args) : await bodyPoses(params, args);
+  const poses = all.filter(Boolean).slice(0, 100);
   if (!poses.length) { await endDraft(); return { id: null, missing: all.length }; }
   const draft = { ...params, poses, draft: true };
   let [id] = await drafts();
@@ -305,6 +362,12 @@ function pointAt(entities, { e, p }) {
   return at;
 }
 
+// Where the points picked in a sketch are, as [x, y]. Ends of different curves can share a place: one profile there is enough.
+function pointsAt(entities, points) {
+  const all = points.map((ref) => pointAt(entities, ref));
+  return all.filter((t, i) => all.findIndex((u) => Math.hypot(t[0] - u[0], t[1] - u[1]) < 1e-6) === i);
+}
+
 // Draws the profile's outline in a sketch, its reference point on the sketch's origin or on each of
 // the points given. The panel works out the curves (with build.js, which this script can't load).
 physcad.commands.register({
@@ -328,9 +391,7 @@ physcad.commands.register({
     if (id) {
       if (!points.length) throw new Error(physcad.tx("Pick at least one point in the sketch"));
       const { entities } = await physcad.commands.run("sketch.get", { sketch: id });
-      targets = points.map((ref) => pointAt(entities, ref));
-      // Ends of different curves can share a place: one profile there is enough.
-      targets = targets.filter((t, i) => targets.findIndex((u) => Math.hypot(t[0] - u[0], t[1] - u[1]) < 1e-6) === i);
+      targets = pointsAt(entities, points);
     } else {
       ({ id } = await physcad.commands.run("sketch.create", { plane }));
       if (curves.length) {

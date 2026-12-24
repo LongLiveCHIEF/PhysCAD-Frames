@@ -7,6 +7,18 @@ whatever material it has by then.
 
 ![Two extrusions jointed to a plate: one standing on its corner, one lying flat along its edge](docs/jointed-extrusions.png)
 
+## The preview
+
+The model shows a preview of what **Create** would make, wherever it goes: on the origin, on picked geometry or in a
+sketch. A sketch's profile shows as a thin plate on the sketch's plane. The preview follows every choice, and goes away
+when nothing is picked to place on or the panel is closed.
+
+- After a body is made on the origin or a sketch is drawn, and after switching to another document, it comes back with
+  the next change in the panel or the next pick.
+- A body on a curved face can't be previewed, but Create works there.
+- The preview is a body called *Preview* in the document: don't save while it shows, or it is saved too (opening the
+  panel again removes it).
+
 ## Placing a body
 
 New bodies go in the active component.
@@ -19,11 +31,6 @@ extrusion: editing one keeps where it is.
 
 **Place on: Picked geometry** puts an extrusion on each thing in the *Geometry* list. While **+** is on, whatever is clicked in the model is added to the list. The **×** beside a row removes it and
 **Clear** empties the list. Turn **+** off to click around the model without adding anything.
-
-The model shows a preview of what **Create** would make. It follows the list, the reference point and every other
-choice, and goes away when the list is emptied or the panel is closed. A place on a curved face can't be previewed, but
-Create works there. Until then the preview is a body called *Preview* in the document: don't save while it shows, or
-it is saved too (opening the panel again removes it).
 
 - Pick a face (its center), an edge, a hole's rim (its center), a line, arc or circle of a sketch, a sketch point or an
   origin plane. Splines and other sketch curves can't be used.
