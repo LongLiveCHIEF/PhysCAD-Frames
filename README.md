@@ -9,15 +9,27 @@ whatever material it has by then.
 
 ## Placing a body
 
-<img src="docs/panel-body.png" width="360" alt="The panel set to place a body on a picked edge">
+New bodies go in the active component.
+
+<img src="docs/panel-body.png" width="360" alt="The panel set to run a body along a picked sketch line, listed under Geometry">
 
 **Place on: Origin** puts the reference point on the origin, with the length along +Z.
 
-**Place on: Picked geometry** makes a rigid joint to whatever is picked in the model. Ctrl-click to pick
-several places: each gets its own extrusion.
+**Place on: Picked geometry** puts an extrusion on each thing in the *Geometry* list. While **+** is on, whatever is clicked in the model is added to the list. The **×** beside a row removes it and
+**Clear** empties the list. Turn **+** off to click around the model without adding anything.
 
-- Pick a face (its center), an edge, a hole's rim (its center), a sketch point or an origin plane.
-- For an edge, *Point on edge* chooses its start, middle or end; the start and end are the corners.
+The model shows a preview of what **Create** would make. It follows the list, the reference point and every other
+choice, and goes away when the list is emptied or the panel is closed. A place on a curved face can't be previewed, but
+Create works there. Until then the preview is a body called *Preview* in the document: don't save while it shows, or
+it is saved too (opening the panel again removes it).
+
+- Pick a face (its center), an edge, a hole's rim (its center), a line, arc or circle of a sketch, a sketch point or an
+  origin plane. Splines and other sketch curves can't be used.
+- To run an extrusion along a sketch line or edge, choose *Direction* **Flat** and *Length from* **Picked edges**: it then
+  spans it from end to end.
+- *Length from*: **Set length** uses the *Length* box for all of them; **Picked edges** gives each extrusion the length of
+  the straight edge or sketch line it's on. Anything else picked has no length to match and uses the *Length* box.
+- For an edge or a sketch line, *Point on edge* chooses its start, middle or end; the start and end are the corners.
   Corners can also be picked directly with PhysCAD's selection filter set to points.
 - An edge or corner uses the flat face beside it that faces up most. Pick another face beside it as well to use that one.
 - *Direction*: **Out** of the face, **In** through it, or **Flat** along it with the profile's top (+Y) side out.
@@ -27,9 +39,9 @@ The reference point is the point of the extrusion that lands there. Click it in 
 a midpoint, a hole's or cavity's center; scroll to zoom), and use *Along length* to put it at the start, middle or
 end of the length. It stays put when the size is edited later, so the extrusion grows away from it.
 
-An extrusion jointed to a body follows that body. One placed on an origin plane, or on a point of a sketch that isn't
-on a body's face, is fixed in space and gets a component of its own, which PhysCAD needs for such a joint. A joint
-doesn't follow later changes to a sketch point's position.
+An extrusion placed on a body gets a rigid joint to it, and follows that body. One placed on an origin plane, or on a
+sketch that isn't on a body's face, is fixed in space, with no joint. Neither follows later changes to a sketch's points
+or lines, and a length taken from an edge or line is set once: edit the extrusion to change it.
 
 ## Drawing a sketch
 

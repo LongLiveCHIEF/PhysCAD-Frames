@@ -23,7 +23,7 @@ function pocket(size, s) {
   ];
 }
 
-function build(params, api) {
+function extrusion(params, api) {
   // Extrusions made before there was a choice have no profile: they're T-slot.
   const { profile = "t", series, columns, rows, length, bore, reference = [0, 0], along = "start" } = params;
   const s = SERIES[series];
@@ -79,10 +79,24 @@ function build(params, api) {
   const blank = { op: "extrude", profile: outline, h: length, move: [0, 0, 0] };
   for (const s of [blank, ...cutters]) s.move = s.move.map((v, i) => v - at[i]);
   return {
-    bodies: [{
-      id: "extrusion",
-      name: `${profile === "v" ? "V-slot" : "T-slot"} extrusion ${W}x${H}x${Math.round(length * 100) / 100}`,
-      solid: cutters.length ? { op: "cut", solids: [blank, ...cutters] } : blank,
-    }],
+    name: `${profile === "v" ? "V-slot" : "T-slot"} extrusion ${W}x${H}x${Math.round(length * 100) / 100}`,
+    solid: cutters.length ? { op: "cut", solids: [blank, ...cutters] } : blank,
+  };
+}
+
+// poses: where to put it, as { o, x, y, z } (its origin and axes in the document); none: at the origin.
+// The panel's preview (draft) is one feature with a body for each thing picked, each with its own length and along.
+function build(params, api) {
+  const poses = params.poses?.length ? params.poses : [null];
+  return {
+    bodies: poses.map((pose, i) => {
+      const { name, solid } = extrusion({ ...params, length: pose?.length ?? params.length, along: pose?.along ?? params.along }, api);
+      return {
+        id: i ? `extrusion${i + 1}` : "extrusion",
+        name: params.draft ? "Preview" : name,
+        ...(params.draft ? { color: "#4f9cff" } : {}),
+        solid: pose ? { op: "union", solids: [solid], matrix: [...pose.x, 0, ...pose.y, 0, ...pose.z, 0, ...pose.o, 1] } : solid,
+      };
+    }),
   };
 }
