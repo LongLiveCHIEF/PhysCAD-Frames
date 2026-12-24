@@ -197,6 +197,22 @@ if (!feature) setInterval(async () => {
   else { draftId = showing = model = null; layout(); } // undone or deleted: it stays away until the next change here
 }, 500);
 
+// A picked sketch line is what the extrusion runs along, at the line's length. What was chosen before comes back
+// once no line is left, except where it's been changed by hand meanwhile.
+let before = null;
+function followLines() {
+  const lines = geometry.some((p) => p.type === "entity" && isStraight(p));
+  if (lines && !before) {
+    before = { direction: $("direction").value, turn: $("turn").value, lengthFrom: $("lengthFrom").value };
+    $("direction").value = "flat";
+    $("turn").value = 0; // turned, it would run across the line
+    $("lengthFrom").value = "picked";
+  } else if (!lines && before) {
+    for (const f in before) $(f).value = before[f];
+    before = null;
+  }
+}
+
 let adding = Promise.resolve(); // one at a time, in the order picked
 function addPicked() {
   adding = adding.then(async () => {
@@ -216,11 +232,12 @@ function addPicked() {
       if (name) { names.set(keyOf(p), name); geometry.push(p); } else refused = true;
     }
     if (refused) await physcad.ui.toast("Of a sketch's curves, only lines, arcs and circles can be picked", "warning");
-  }).catch(fail).then(() => { layout(); preview(); });
+  }).catch(fail).then(() => { followLines(); layout(); preview(); });
 }
 function remove(gone) {
   geometry = geometry.filter((p) => !gone.includes(p));
   for (const p of gone) dropped.add(keyOf(p));
+  followLines();
   layout();
   preview();
 }
@@ -423,7 +440,7 @@ $("series").addEventListener("change", () => { $("bore").value = DEFAULT_BORE[$(
 for (const f of FIELDS) if (f !== "series") $(f).addEventListener("change", changed);
 const CHOICES = ["output", "target", "plane", "on", "bodyPlane", "edgePoint", "direction", "turn", "lengthFrom"];
 for (const f of CHOICES) {
-  $(f).addEventListener("change", () => { held = false; if (f === "on" && onPicked()) picking = true; layout(); if (f === "on" || f === "output") addPicked(); else preview(); physcad.storage.set(f, $(f).value); });
+  $(f).addEventListener("change", () => { held = false; if (before) delete before[f]; if (f === "on" && onPicked()) picking = true; layout(); if (f === "on" || f === "output") addPicked(); else preview(); physcad.storage.set(f, $(f).value); });
 }
 make.addEventListener("click", () => busy(async () => {
   await adding;

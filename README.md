@@ -35,7 +35,9 @@ extrusion: editing one keeps where it is.
 
 - Pick a face (its center), an edge, a hole's rim (its center), a line, arc or circle of a sketch, a sketch point or an
   origin plane. Splines and other sketch curves can't be used.
-- To run an extrusion along a sketch line or edge, choose *Direction* **Flat** and *Length from* **Picked edges**: it then
+- Picking a line of a sketch runs the extrusion along it, at the line's length: *Direction* changes to **Flat**, *Turn* to 0° and
+  *Length from* to **Picked edges**. Change any of them to place it differently. Your own choices come back once no line is in the list.
+- To run an extrusion along a body's edge, choose *Direction* **Flat** and *Length from* **Picked edges**: it then
   spans it from end to end.
 - *Length from*: **Set length** uses the *Length* box for all of them; **Picked edges** gives each extrusion the length of
   the straight edge or sketch line it's on. Anything else picked has no length to match and uses the *Length* box.
