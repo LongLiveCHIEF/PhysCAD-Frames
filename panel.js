@@ -392,6 +392,7 @@ async function insert() {
   const args = {
     ...read(),
     curves: profileLoops().flat(),
+    channels: referencePoints(profileLoops()).filter((p) => p.label === "Channel center").map((p) => p.at),
     reference: reference.at,
     ...(existing
       ? { sketch: pickedPoints()[0].sketch, points: pickedPoints().map((p) => p.ref) }

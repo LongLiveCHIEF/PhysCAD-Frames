@@ -59,7 +59,8 @@ or lines, and a length taken from an edge or line is set once: edit the extrusio
 
 **Create as: Sketch** draws the profile in a new sketch, or on points picked in an existing one, by the same
 reference point. For a new sketch, *Generate along* chooses its plane: **XY**, **XZ**, **YZ**, or **Picked** for a flat face
-or plane selected in the model. A sketch is plain geometry: it doesn't follow the generator afterwards as a body does.
+or plane selected in the model. The center of each channel's opening is drawn as a sketch point, to dimension from or place
+things on. A sketch is plain geometry: it doesn't follow the generator afterwards as a body does.
 
 ## Dimensions
 

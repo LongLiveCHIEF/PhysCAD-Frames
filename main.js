@@ -368,16 +368,17 @@ function pointsAt(entities, points) {
   return all.filter((t, i) => all.findIndex((u) => Math.hypot(t[0] - u[0], t[1] - u[1]) < 1e-6) === i);
 }
 
-// Draws the profile's outline in a sketch, its reference point on the sketch's origin or on each of
+// Draws the profile's outline and its channels' center points in a sketch, its reference point on the sketch's origin or on each of
 // the points given. The panel works out the curves (with build.js, which this script can't load).
 physcad.commands.register({
   id: "extrusionSketch",
   title: "Aluminum Extrusion Sketch",
-  description: "Used by the panel: draw an extrusion profile's curves in a new sketch (plane) or at points of an existing one (sketch, points).",
+  description: "Used by the panel: draw an extrusion profile's curves and channel centers in a new sketch (plane) or at points of an existing one (sketch, points).",
   params: {
     type: "object",
     properties: {
       curves: { type: "array", items: { type: "object" }, description: "{line:[a,b]}, {arc:[start,through,end]} or {circle:[x,y,r]}, mm" },
+      channels: { type: "array", items: { type: "array", items: { type: "number" } }, description: "Sketch points to draw with the curves: the channels' centers [x, y], mm" },
       reference: { type: "array", items: { type: "number" }, description: "The profile's point [x, y] put on each target (default [0, 0])" },
       plane: { description: "New sketch: XY, XZ, YZ, a construction plane's id or {body, face}" },
       sketch: { type: "string", description: "Existing sketch's id, instead of plane" },
@@ -386,7 +387,7 @@ physcad.commands.register({
   },
   async run(args) {
     const params = checked(args), { profile, series, columns, rows } = params;
-    const { curves = [], reference: [rx, ry] = [0, 0], plane = "XY", points = [] } = args;
+    const { curves = [], channels = [], reference: [rx, ry] = [0, 0], plane = "XY", points = [] } = args;
     let id = args.sketch, targets = [[0, 0]];
     if (id) {
       if (!points.length) throw new Error(physcad.tx("Pick at least one point in the sketch"));
@@ -404,6 +405,14 @@ physcad.commands.register({
           : c.arc ? { kind: "arc", a: move(c.arc[0]), m: move(c.arc[1]), b: move(c.arc[2]) }
           : { kind: "circle", c: move(c.circle), r: c.circle[2] });
       });
+      // Not where there's a point already: one picked, or a channel of the profile next to it.
+      const taken = args.sketch ? [...targets] : [];
+      for (const [x, y] of targets) for (const c of channels) {
+        const p = [c[0] + x - rx, c[1] + y - ry];
+        if (taken.some((t) => Math.hypot(t[0] - p[0], t[1] - p[1]) < 1e-6)) continue;
+        taken.push(p);
+        entities.push({ kind: "point", p });
+      }
       await physcad.commands.run("edit.applyOps", { ops: [{ op: "addSketchEntities", sketch: id, entities }] });
     }
     await physcad.storage.set("last", params);
