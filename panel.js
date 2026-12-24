@@ -47,6 +47,10 @@ function referencePoints(loops) {
   };
   add([0, 0], "Center");
   for (const [first] of loops) if (first.circle) add(first.circle.slice(0, 2), "Hole center");
+  // The middle of each channel's opening, level with the outer face: in the gap, so not on the outline.
+  const { columns, rows, series } = read(), W = columns * series, H = rows * series;
+  for (let c = 0; c < columns; c++) for (const y of [-H / 2, H / 2]) add([(c + 0.5) * series - W / 2, y], "Channel center");
+  for (let r = 0; r < rows; r++) for (const x of [-W / 2, W / 2]) add([x, (r + 0.5) * series - H / 2], "Channel center");
   for (const loop of loops.slice(1)) {
     if (loop[0].line) add([0, 1].map((k) => loop.reduce((sum, c) => sum + c.line[0][k], 0) / loop.length), "Cavity center");
   }

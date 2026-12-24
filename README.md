@@ -36,7 +36,8 @@ it is saved too (opening the panel again removes it).
   *Turn* rotates it about the way out.
 
 The reference point is the point of the extrusion that lands there. Click it in the preview (a corner,
-a midpoint, a hole's or cavity's center; scroll to zoom), and use *Along length* to put it at the start, middle or
+a midpoint, a hole's or cavity's center, or the center of a channel's opening, level with the outer face; scroll to
+zoom), and use *Along length* to put it at the start, middle or
 end of the length. It stays put when the size is edited later, so the extrusion grows away from it.
 
 An extrusion placed on a body gets a rigid joint to it, and follows that body. One placed on an origin plane, or on a
