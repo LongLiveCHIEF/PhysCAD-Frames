@@ -182,10 +182,19 @@ async function follow() {
   draftId = "?"; // a preview may have been left here
   return switched;
 }
-// PhysCAD has no event for switching documents, and the selection needn't change with it.
+// PhysCAD has no event for switching documents, and the selection needn't change with it. Nor for changes to the
+// model, which put the draft back as it was first added: it's shown again then, once no tool is in use.
+let tool = null;
+physcad.events.on("toolChanged", (e) => { tool = e.tool; });
 if (!feature) setInterval(async () => {
   const doc = (await physcad.document.current().catch(() => null))?.id;
-  if (doc && home && doc !== home) addPicked();
+  if (doc && home && doc !== home) return addPicked();
+  const before = model;
+  if (!before || tool || previewing || working) return;
+  const now = await modelNow().catch(() => null);
+  if (!now || now === before || model !== before || tool || previewing || working) return;
+  if (now.includes('"draft":true')) preview(true);
+  else { draftId = showing = model = null; layout(); } // undone or deleted: it stays away until the next change here
 }, 500);
 
 let adding = Promise.resolve(); // one at a time, in the order picked
@@ -217,6 +226,11 @@ function remove(gone) {
 }
 
 // ---- The preview in the model: a draft of what Create would make, kept up with the list and the choices.
+let model = null; // the timeline as it was when the draft was shown
+const modelNow = async () => {
+  const { timeline } = await physcad.commands.run("document.get", {}, { docId: home });
+  return JSON.stringify(timeline.map(({ state, message, bodies, ...rest }) => rest));
+};
 let draftId = null, showing = null, stale = false, previewing = null, unseen = 0, working = false;
 const isDraft = (p) => !!draftId && !!p.body && (p.body === draftId || p.body.startsWith(`${draftId}:`) || p.body.startsWith(`${draftId}.`));
 const placing = () => ({
@@ -228,6 +242,16 @@ const onOrigin = () => ({ picks: [{ type: "plane", plane: $("bodyPlane").value }
 // Where nothing has to be picked, there's no preview right on top of what was just made, nor in a document
 // just switched to, until something is changed.
 let held = false;
+// Changes when a face or a construction plane is moved. Getting the axes again takes Redo away, so that's only done then.
+async function whereIs(plane) {
+  if (plane.face) {
+    const { faces } = await physcad.commands.run("inspect.body", { body: plane.body, edges: false }, { docId: home });
+    const face = faces.find((f) => f.name === plane.face);
+    return face && [face.normal, face.centroid];
+  }
+  const { timeline } = await physcad.commands.run("document.get", {}, { docId: home });
+  return timeline.find((f) => f.id === plane);
+}
 let framed = {}; // the axes of a sketch on the plane picked last: { key, frame }
 async function wanted() {
   if (!sketching()) return onPicked() ? geometry.length ? placing() : null : held ? null : onOrigin();
@@ -238,7 +262,7 @@ async function wanted() {
   }
   const picking = $("plane").value === "pick", plane = picking ? !left && pickedPlane() : $("plane").value;
   if (!plane || (held && !picking)) return null;
-  const key = JSON.stringify([home, plane]);
+  const key = JSON.stringify([home, plane, picking && await whereIs(plane)]);
   if (framed.key !== key) framed = { key, frame: await physcad.commands.run("sketchFrame", { plane }, { docId: home }) };
   return framed.frame && { frame: framed.frame };
 }
@@ -248,11 +272,12 @@ async function endPreview() {
   ending = true;
   try { await physcad.commands.run("extrusionPreview", {}, { docId: home }); }
   finally { setTimeout(() => { ending = false; if (sketching()) preview(); }, 150); }
-  draftId = showing = null;
+  draftId = showing = model = null;
   unseen = 0;
 }
-function preview() {
+function preview(again = false) {
   if (feature || working) return;
+  if (again) showing = null;
   stale = true;
   // One at a time; what changed meanwhile is shown next, all at once.
   previewing ??= (async () => {
@@ -269,11 +294,12 @@ function preview() {
         if (!place) { await endPreview(); continue; }
         const args = { ...read(), ...place }, key = JSON.stringify(args);
         // Selecting something else changes nothing here, unless it's what is placed on that changed.
-        if (key === showing && draftId && !onPicked()) continue;
+        if (key === showing && draftId && !onPicked() && !place.sketch) continue;
         const { id, missing } = await physcad.commands.run("extrusionPreview", args, { docId: home });
         showing = key;
         draftId = id;
         unseen = missing;
+        model = id && await modelNow();
       }
     } catch (e) {
       // Refused because another document is in front now: the list is about to start again for that one.
