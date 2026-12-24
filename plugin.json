@@ -3,6 +3,8 @@
   "name": "Aluminum Extrusion Generator",
   "version": "0.3.0",
   "author": "Brian Vanderbusch",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2026 Brian Vanderbusch",
   "description": "A physcad plugin that generates aluminum extrusion profiles based on user-defined parameters.",
   "apiVersion": 1,
   "main": "main.js",
