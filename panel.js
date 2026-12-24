@@ -251,7 +251,7 @@ const modelNow = async () => {
 let draftId = null, showing = null, stale = false, previewing = null, unseen = 0, working = false;
 const isDraft = (p) => !!draftId && !!p.body && (p.body === draftId || p.body.startsWith(`${draftId}:`) || p.body.startsWith(`${draftId}.`));
 const placing = () => ({
-  picks: geometry, edgePoint: $("edgePoint").value, direction: $("direction").value, turn: $("turn").value,
+  picks: geometry, direction: $("direction").value, turn: $("turn").value,
   matchLength: $("lengthFrom").value === "picked",
 });
 // On the origin a body stands on the plane chosen, running out of it.
@@ -356,7 +356,7 @@ function bodyHint() {
   if (feature) return "The reference point stays where it is; the extrusion moves around it.";
   if (!onPicked()) return `The profile is on the ${$("bodyPlane").value} plane with its reference point on the origin, the length along ${RUNS[$("bodyPlane").value]}.`;
   const n = pickedPlaces().length;
-  if (!n) return `${picking ? "Click" : "Press +, then click"} a face, edge, hole rim, sketch line or point, or origin plane. For a corner, pick an edge that ends there.`;
+  if (!n) return `${picking ? "Click" : "Press +, then click"} a face, edge, hole rim, sketch line or point, or origin plane. For a corner, set PhysCAD's selection filter to points.`;
   return `${n > 1 ? "One extrusion is placed on each" : "The extrusion is placed there"} by its reference point, in the active component.`
     + (unseen ? " What's picked on a curved face can't be previewed, but Create places it." : "")
     + ($("lengthFrom").value === "picked" && !pickedPlaces().every(isStraight) ? " Only straight edges and lines have a length to match; the rest use the Length above." : "")
@@ -377,7 +377,6 @@ function layout() {
   $("bodyOptions").hidden = sketch;
   $("onRow").hidden = !!feature;
   $("bodyPlaneRow").hidden = !!feature || onPicked();
-  $("edgeRow").hidden = spans || !onPicked() || !geometry.some((p) => p.type === "edge" || p.type === "entity");
   showGeometry();
   $("directionRow").hidden = $("turnRow").hidden = !onPicked();
   $("bodyHint").textContent = bodyHint();
@@ -438,7 +437,7 @@ async function changed() {
 }
 $("series").addEventListener("change", () => { $("bore").value = DEFAULT_BORE[$("series").value]; changed(); });
 for (const f of FIELDS) if (f !== "series") $(f).addEventListener("change", changed);
-const CHOICES = ["output", "target", "plane", "on", "bodyPlane", "edgePoint", "direction", "turn", "lengthFrom"];
+const CHOICES = ["output", "target", "plane", "on", "bodyPlane", "direction", "turn", "lengthFrom"];
 for (const f of CHOICES) {
   $(f).addEventListener("change", () => { held = false; if (before) delete before[f]; if (f === "on" && onPicked()) picking = true; layout(); if (f === "on" || f === "output") addPicked(); else preview(); physcad.storage.set(f, $(f).value); });
 }

@@ -41,8 +41,9 @@ extrusion: editing one keeps where it is.
   spans it from end to end.
 - *Length from*: **Set length** uses the *Length* box for all of them; **Picked edges** gives each extrusion the length of
   the straight edge or sketch line it's on. Anything else picked has no length to match and uses the *Length* box.
-- For an edge or a sketch line, *Point on edge* chooses its start, middle or end; the start and end are the corners.
-  Corners can also be picked directly with PhysCAD's selection filter set to points.
+- *Along length* chooses the point along the extrusion that is placed: its **Start**, **Middle** or **End**. On an edge or a sketch
+  line it goes at the middle. Lying **Flat** at a set length, it lines up with the same point of the line instead, start to start.
+  To place on a corner, pick it with PhysCAD's selection filter set to points.
 - An edge or corner uses the flat face beside it that faces up most. Pick another face beside it as well to use that one.
 - *Direction*: **Out** of the face, **In** through it, or **Flat** along it with the profile's top (+Y) side out.
   *Turn* rotates it about the way out.
