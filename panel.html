@@ -32,6 +32,7 @@
   <pc-row label="Center bore"><pc-number id="bore" kind="length" value="4.2" min="0" max="13" step="0.1"></pc-number></pc-row>
   <div id="bodyOptions">
     <pc-row label="Place on" id="onRow"><pc-segmented id="on" value="origin"><button value="origin">Origin</button><button value="picked">Picked geometry</button></pc-segmented></pc-row>
+    <pc-row label="Generate along" id="bodyPlaneRow"><pc-segmented id="bodyPlane" value="XY"><button value="XY">XY</button><button value="XZ">XZ</button><button value="YZ">YZ</button></pc-segmented></pc-row>
     <section id="geometry" hidden>
       <header><h3>Geometry</h3><button id="pick" aria-pressed="true" aria-label="Pick geometry" title="Pick geometry: click it in the model to add it">+</button><button id="clear">Clear</button></header>
       <button id="count" aria-expanded="true" aria-controls="picked"><span></span><span class="toggle"></span></button>
@@ -45,7 +46,7 @@
   </div>
   <div id="sketchOptions" hidden>
     <pc-row label="Place in"><pc-segmented id="target" value="new"><button value="new">New sketch</button><button value="existing">Existing sketch</button></pc-segmented></pc-row>
-    <pc-row label="Plane" id="planeRow"><pc-segmented id="plane" value="XY"><button value="XY">XY</button><button value="XZ">XZ</button><button value="YZ">YZ</button><button value="pick">Picked</button></pc-segmented></pc-row>
+    <pc-row label="Generate along" id="planeRow"><pc-segmented id="plane" value="XY"><button value="XY">XY</button><button value="XZ">XZ</button><button value="YZ">YZ</button><button value="pick">Picked</button></pc-segmented></pc-row>
     <p class="hint note" id="placeHint"></p>
   </div>
   <svg id="preview" role="img" aria-label="Profile preview: click a point to use it as the reference point"></svg>

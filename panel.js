@@ -280,9 +280,10 @@ $("pick").addEventListener("click", () => { picking = !picking; already = null; 
 $("clear").addEventListener("click", () => remove(geometry));
 $("count").addEventListener("click", () => { listed = !listed; layout(); });
 const isStraight = (p) => !!names.get(keyOf(p)).straight;
+const RUNS = { XY: "+Z", XZ: "\u2212Y", YZ: "+X" }; // out of each origin plane
 function bodyHint() {
   if (feature) return "The reference point stays where it is; the extrusion moves around it.";
-  if (!onPicked()) return "The reference point goes on the origin, the length along +Z.";
+  if (!onPicked()) return `The profile is on the ${$("bodyPlane").value} plane with its reference point on the origin, the length along ${RUNS[$("bodyPlane").value]}.`;
   const n = pickedPlaces().length;
   if (!n) return `${picking ? "Click" : "Press +, then click"} a face, edge, hole rim, sketch line or point, or origin plane. For a corner, pick an edge that ends there.`;
   return `${n > 1 ? "One extrusion is placed on each" : "The extrusion is placed there"} by its reference point, in the active component.`
@@ -304,6 +305,7 @@ function layout() {
   $("sketchOptions").hidden = !sketch;
   $("bodyOptions").hidden = sketch;
   $("onRow").hidden = !!feature;
+  $("bodyPlaneRow").hidden = !!feature || onPicked();
   $("edgeRow").hidden = spans || !onPicked() || !geometry.some((p) => p.type === "edge" || p.type === "entity");
   showGeometry();
   $("directionRow").hidden = $("turnRow").hidden = !onPicked();
@@ -356,7 +358,7 @@ async function changed() {
 }
 $("series").addEventListener("change", () => { $("bore").value = DEFAULT_BORE[$("series").value]; changed(); });
 for (const f of FIELDS) if (f !== "series") $(f).addEventListener("change", changed);
-const CHOICES = ["output", "target", "plane", "on", "edgePoint", "direction", "turn", "lengthFrom"];
+const CHOICES = ["output", "target", "plane", "on", "bodyPlane", "edgePoint", "direction", "turn", "lengthFrom"];
 for (const f of CHOICES) {
   $(f).addEventListener("change", () => { layout(); if (f === "on" || f === "output") addPicked(); else preview(); physcad.storage.set(f, $(f).value); });
 }
@@ -368,7 +370,8 @@ make.addEventListener("click", () => busy(async () => {
   if (draftId) await endPreview();
   if (feature) await run({ id: feature.id });
   else if (onPicked()) await run(placing(), { docId: home }); // the picks are that document's
-  else await run({});
+  // On the origin it stands on the plane chosen. XY is how an extrusion is built, so needs no placing.
+  else await run($("bodyPlane").value === "XY" ? {} : { picks: [{ type: "plane", plane: $("bodyPlane").value }], direction: "out" });
   if (onPicked()) { picks = []; remove(geometry); } // so a second click doesn't put another in the same place
   if (feature) await physcad.panel.close();
 }));
