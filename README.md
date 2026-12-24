@@ -7,21 +7,30 @@ whatever material it has by then.
 
 ![Two extrusions jointed to a plate: one standing on its corner, one lying flat along its edge](docs/jointed-extrusions.png)
 
+## The preview
+
+The model shows a preview of what **Create** would make, wherever it goes: on the origin, on picked geometry or in a
+sketch. A sketch's profile shows as a thin plate on the sketch's plane. The preview follows every choice, and goes away
+when nothing is picked to place on or the panel is closed.
+
+- After a body is made on the origin or a sketch is drawn, and after switching to another document, it comes back with
+  the next change in the panel or the next pick.
+- A body on a curved face can't be previewed, but Create works there.
+- The preview is a body called *Preview* in the document: don't save while it shows, or it is saved too (opening the
+  panel again removes it).
+
 ## Placing a body
 
 New bodies go in the active component.
 
 <img src="docs/panel-body.png" width="360" alt="The panel set to run a body along a picked sketch line, listed under Geometry">
 
-**Place on: Origin** puts the reference point on the origin, with the length along +Z.
+**Place on: Origin** puts the reference point on the origin. *Generate along* chooses the plane the profile is on, and the
+length runs straight out of it: **XY** along +Z, **XZ** along −Y or **YZ** along +X. To change the plane later, make a new
+extrusion: editing one keeps where it is.
 
 **Place on: Picked geometry** puts an extrusion on each thing in the *Geometry* list. While **+** is on, whatever is clicked in the model is added to the list. The **×** beside a row removes it and
 **Clear** empties the list. Turn **+** off to click around the model without adding anything.
-
-The model shows a preview of what **Create** would make. It follows the list, the reference point and every other
-choice, and goes away when the list is emptied or the panel is closed. A place on a curved face can't be previewed, but
-Create works there. Until then the preview is a body called *Preview* in the document: don't save while it shows, or
-it is saved too (opening the panel again removes it).
 
 - Pick a face (its center), an edge, a hole's rim (its center), a line, arc or circle of a sketch, a sketch point or an
   origin plane. Splines and other sketch curves can't be used.
@@ -49,7 +58,9 @@ or lines, and a length taken from an edge or line is set once: edit the extrusio
 <img src="docs/panel-sketch.png" width="360" alt="The panel set to draw a sketch"> <img src="docs/sketch.png" width="360" alt="A V-slot 40x20 profile drawn as a sketch">
 
 **Create as: Sketch** draws the profile in a new sketch, or on points picked in an existing one, by the same
-reference point. A sketch is plain geometry: it doesn't follow the generator afterwards as a body does.
+reference point. For a new sketch, *Generate along* chooses its plane: **XY**, **XZ**, **YZ**, or **Picked** for a flat face
+or plane selected in the model. The center of each channel's opening is drawn as a sketch point, to dimension from or place
+things on. A sketch is plain geometry: it doesn't follow the generator afterwards as a body does.
 
 ## Dimensions
 
