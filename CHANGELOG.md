@@ -4,6 +4,17 @@ Changes to the Aluminum Extrusion Generator, newest version first. Versions foll
 [Semantic Versioning](https://semver.org) and commits follow
 [Conventional Commits](https://www.conventionalcommits.org), in the layout Commitizen uses.
 
+## [0.4.0](https://github.com/LongLiveCHIEF/extrusion-generator/compare/v0.3.0...v0.4.0) (2026-12-24)
+
+### Feat
+
+* run extrusions along picked sketch lines at their length ([0ade758](https://github.com/LongLiveCHIEF/extrusion-generator/commit/0ade758307d3392dec57b34185a533c54128c809))
+
+### Fix
+
+* make start, middle and end refer to the extrusion ([9550b7a](https://github.com/LongLiveCHIEF/extrusion-generator/commit/9550b7ad9b5bf23d81602f60e23ebfc4ebd04a04))
+* turn picking on when `Picked geometry` is chosen ([c83be64](https://github.com/LongLiveCHIEF/extrusion-generator/commit/c83be64e225374620136d5107e7592e1a09e9922))
+
 ## [0.3.0](https://github.com/LongLiveCHIEF/extrusion-generator/compare/v0.2.0...v0.3.0) (2026-12-24)
 
 ### Feat
