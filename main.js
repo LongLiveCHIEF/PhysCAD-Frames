@@ -31,13 +31,16 @@ function checked(args) {
 const MATERIAL = "aluminum-6061";
 const setMaterial = (body) => physcad.commands.run("material.set", { bodies: [body], material: MATERIAL });
 
-// ---- Placing on picked geometry: each pick becomes a joint origin { b, offset?, world? }.
+// ---- Placing on picked geometry: each pick becomes a target { at, x, z, b?, offset?, turn?, length? }.
+// at, x and z: the place, which way x runs there and which way is out, in the document. b: the joint
+// origin (with its offset and turn) that holds it to a body; without one it's a fixed place.
+// length: a straight edge's or line's own. x and z are as PhysCAD has them for that joint origin.
 const minus = (a, b) => a.map((v, i) => v - b[i]);
 const dot = (a, b) => a.reduce((sum, v, i) => sum + v * b[i], 0);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const near = (a, b) => Math.hypot(...minus(a, b)) < 1e-4;
-const frame = (o, x, z) => ({ o, x, y: cross(z, x), z });
-const fixedAt = (o, x, z) => ({ at: o, world: true, b: { at: "world", frame: frame(o, x, z) } });
+const unit = (a) => a.map((v) => v / Math.hypot(...a));
+const fixedAt = (at, x, z) => ({ at, x, z });
 const PLANES = { XY: [[1, 0, 0], [0, 0, 1]], XZ: [[1, 0, 0], [0, -1, 0]], YZ: [[0, 1, 0], [1, 0, 0]] };
 
 // The flat face an edge or corner is seated on: a picked one if it's beside it, else the one facing up most.
@@ -47,29 +50,55 @@ function seat(body, names, picks) {
     ?? flat.sort((a, b) => b.normal[2] - a.normal[2])[0];
 }
 
-async function jointOrigins(picks, edgePoint) {
+// A picked curve of a sketch: where on it to place, and which way it runs there (both [x, y]).
+function curvePlace(entities, id, edgePoint) {
+  const e = entities.find((x) => x.id === id);
+  if (!e) throw new Error(physcad.tx("Something picked isn't in the model any more: pick it again"));
+  if (e.kind === "circle") return { at: e.c, dir: [1, 0] };
+  if (e.kind !== "line" && e.kind !== "arc") throw new Error(physcad.tx("Of a sketch's curves, only lines, arcs and circles can be picked"));
+  const line = e.kind === "line";
+  return {
+    length: line ? Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]) : undefined,
+    at: edgePoint !== "middle" ? e[edgePoint === "start" ? "a" : "b"] : line ? e.a.map((v, i) => (v + e.b[i]) / 2) : arcCenter(e),
+    dir: line ? e.b.map((v, i) => (v - e.a[i]) / Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1])) : [1, 0],
+  };
+}
+
+// The center of a round edge, from three points on it.
+async function roundCenter(body, edge) {
+  const { points } = await physcad.commands.run("inspect.edgePoints", { body, edge, count: 4 });
+  const [p, q, r] = points.map((v) => v.point), a = minus(q, p), b = minus(r, p), n = cross(a, b);
+  const v = cross(n, a).map((c, i) => c * dot(b, b) + cross(b, n)[i] * dot(a, a));
+  return p.map((c, i) => c + v[i] / (2 * dot(n, n)));
+}
+
+async function findTargets(picks, edgePoint, direction) {
   // Faces picked along with points or edges only say which way is out.
-  const places = picks.filter((p) => ["point", "vertex", "edge"].includes(p.type));
+  const places = picks.filter((p) => ["point", "vertex", "edge", "entity"].includes(p.type));
   const used = places.length ? places : picks.filter((p) => p.type === "face" || (p.type === "plane" && PLANES[p.plane]));
-  if (!used.length) throw new Error(physcad.tx("Pick a face, an edge, a corner, a sketch point or an origin plane to place it on"));
+  if (!used.length) throw new Error(physcad.tx("Pick a face, an edge, a corner, a sketch line or point, or an origin plane to place it on"));
   const seen = {}, once = (id, args) => (seen[id + JSON.stringify(args)] ??= physcad.commands.run(id, args));
   const gone = () => new Error(physcad.tx("Something picked isn't in the model any more: pick it again"));
   const found = [];
   for (const p of used) {
     if (p.type === "plane") { found.push(fixedAt([0, 0, 0], ...PLANES[p.plane])); continue; }
     if (p.type === "vertex" && !p.body) { found.push(fixedAt(p.at, ...PLANES.XY)); continue; }
-    if (p.type === "point") {
+    if (p.type === "point" || p.type === "entity") {
       const s = await once("sketch.get", { sketch: p.sketch });
-      const { origin, xDir, normal } = s.frame, [x, y] = pointAt(s.entities, p.ref), yDir = cross(normal, xDir);
+      const { at: [x, y], dir, length } = p.type === "entity" ? curvePlace(s.entities, p.id, edgePoint)
+        : { at: pointAt(s.entities, p.ref), dir: [1, 0] };
+      const { origin, xDir, normal } = s.frame, yDir = cross(normal, xDir);
       const at = origin.map((o, i) => o + x * xDir[i] + y * yDir[i]);
+      const along = xDir.map((v, i) => dir[0] * v + dir[1] * yDir[i]), id = p.type === "entity" ? p.id : null;
       const on = s.plane?.type === "face" && s.plane.face;
       const face = on && (await once("inspect.body", { body: on.body })).faces.find((f) => f.name === on.face);
-      if (!face) { found.push(fixedAt(at, xDir, normal)); continue; }
+      if (!face) { found.push({ ...fixedAt(at, along, normal), id, length }); continue; }
       // On a body's face: held to that face, so it follows the body.
-      const d = minus(at, face.centroid);
+      const d = minus(at, face.centroid), faceY = cross(face.normal, face.xDir);
       found.push({
-        at, b: { face: { body: on.body, face: on.face }, at: "face" },
-        offset: [face.xDir, cross(face.normal, face.xDir), face.normal].map((axis) => Math.round(dot(d, axis) * 1e6) / 1e6),
+        at, x: along, z: face.normal, id, length, b: { face: { body: on.body, face: on.face }, at: "face" },
+        offset: [face.xDir, faceY, face.normal].map((axis) => Math.round(dot(d, axis) * 1e6) / 1e6),
+        turn: p.type === "entity" ? Math.atan2(dot(along, faceY), dot(along, face.xDir)) * 180 / Math.PI : 0,
       });
       continue;
     }
@@ -77,7 +106,7 @@ async function jointOrigins(picks, edgePoint) {
     if (p.type === "face") {
       const face = body.faces.find((f) => f.name === p.face);
       if (!face) throw gone();
-      found.push({ at: face.centroid, b: { face: { body: p.body, face: p.face }, at: "face" } });
+      found.push({ at: face.centroid, x: face.surface === "plane" && face.xDir, z: face.normal, b: { face: { body: p.body, face: p.face }, at: "face" } });
       continue;
     }
     const ends = (e) => (e.endpoints ?? []).findIndex((q) => near(q, p.at));
@@ -87,14 +116,17 @@ async function jointOrigins(picks, edgePoint) {
     const edge = touching.find((e) => face && e.faces.includes(face.name)) ?? touching[0];
     const at = p.type === "vertex" ? ["start", "end"][ends(edge)]
       : edgePoint !== "middle" && edge.endpoints ? edgePoint : edge.curve === "circle" ? "center" : "mid";
+    const place = at === "center" ? await roundCenter(p.body, edge.key) : at === "mid" ? edge.midpoint : edge.endpoints[at === "start" ? 0 : 1];
+    const straight = edge.curve === "line";
     found.push({
-      at: at === "center" ? [edge.key] : at === "mid" ? edge.midpoint : edge.endpoints[at === "start" ? 0 : 1],
+      at: place, x: straight ? unit(minus(edge.endpoints[1], edge.endpoints[0])) : at === "center" && face?.xDir, z: face?.normal,
+      length: p.type === "edge" && straight ? edge.length : undefined,
+      id: p.type === "edge" ? edge.key : null,
       b: { ...(face ? { face: { body: p.body, face: face.name } } : {}), edge: { body: p.body, edge: edge.key }, at },
     });
   }
-  // Two picks in one place (ends of two lines, say) get one extrusion.
-  return found.filter((t, i) => found.findIndex((u) => u.at.length === t.at.length
-    && (t.at.length === 1 ? u.at[0] === t.at[0] : near(u.at, t.at))) === i);
+  // Two picks in one place (ends of two lines, say) get one extrusion, unless it's to lie along each.
+  return found.filter((t, i) => found.findIndex((u) => (direction !== "flat" || u.id === t.id) && near(u.at, t.at)) === i);
 }
 
 // How the extrusion lies on what it's joined to: its axes there, as the joint's x, y and z (z: out).
@@ -104,25 +136,44 @@ const DIRECTIONS = {
   flat: { x: [0, 0, 1], y: [1, 0, 0], z: [0, 1, 0] },
 };
 
-async function place(params, { picks, edgePoint = "middle", direction = "out", turn = 0 }) {
-  const axes = DIRECTIONS[direction];
-  if (!axes) throw new Error(physcad.tx("The direction must be out, in or flat"));
+// Checks the choices of where to place, and works out each target and the params for it.
+async function placements(params, { picks, edgePoint = "middle", direction = "out", turn = 0, matchLength = false }) {
+  if (!DIRECTIONS[direction]) throw new Error(physcad.tx("The direction must be out, in or flat"));
   if (!Number.isFinite(turn)) throw new Error(physcad.tx("The turn must be an angle in degrees"));
   if (!["start", "middle", "end"].includes(edgePoint)) throw new Error(physcad.tx("The point on an edge must be start, middle or end"));
-  const targets = await jointOrigins(picks, edgePoint), made = [];
+  return (await findTargets(picks, edgePoint, direction)).map((target) => {
+    if (!matchLength || !target.length) return { target, own: params };
+    // Lying along what it matches, it runs from one end to the other.
+    return { target, own: checked({ ...params, length: target.length, along: direction === "flat" ? edgePoint : params.along }) };
+  });
+}
+
+// Where the extrusion's own origin and axes end up on a target; null: PhysCAD alone knows (curved faces).
+function poseOn({ at, x, z }, direction, turn) {
+  if (!x || !z) return null;
+  const y = cross(z, x), a = turn * Math.PI / 180, axes = DIRECTIONS[direction];
+  const on = { x: x.map((v, i) => v * Math.cos(a) + y[i] * Math.sin(a)), y: y.map((v, i) => v * Math.cos(a) - x[i] * Math.sin(a)), z };
+  const axis = (k) => at.map((_, i) => axes.x[k] * on.x[i] + axes.y[k] * on.y[i] + axes.z[k] * on.z[i]);
+  return { o: at, x: axis(0), y: axis(1), z: axis(2) };
+}
+
+async function place(params, args) {
+  const { direction = "out", turn = 0 } = args, made = [], ids = [];
   try {
-    for (const { b, offset, world } of targets) {
-      const id = await physcad.features.add("extrusion", params);
+    for (const { target, own } of await placements(params, args)) {
+      const { b, offset, turn: extra = 0 } = target;
+      const id = await physcad.features.add("extrusion", b ? own : { ...own, poses: [poseOn(target, direction, turn)] });
       made.push(id);
+      ids.push(id);
       const { error } = await physcad.features.get(id);
       if (error) throw new Error(error);
       await setMaterial(id);
-      // PhysCAD joints a body to a fixed place only from a component of its own.
-      if (world) await physcad.commands.run("component.fromBodies", { bodies: [id] });
+      if (!b) continue;
       const joint = {
         type: "joint", kind: "rigid", name: "Extrusion joint", flip: true, b,
-        a: { at: "fixed", body: id, local: true, frame: { o: [0, 0, 0], ...axes } },
-        ...(offset?.some(Boolean) ? { offset } : {}), ...(turn ? { turn } : {}),
+        alone: "a", // or the active component's other bodies would move along with it
+        a: { at: "fixed", body: id, local: true, frame: { o: [0, 0, 0], ...DIRECTIONS[direction] } },
+        ...(offset?.some(Boolean) ? { offset } : {}), ...(turn + extra ? { turn: turn + extra } : {}),
       };
       const { results } = await physcad.commands.run("edit.applyOps", { ops: [{ op: "addFeature", feature: joint }] });
       made.push(results[0].id);
@@ -134,15 +185,60 @@ async function place(params, { picks, edgePoint = "middle", direction = "out", t
     for (const id of made.reverse()) await physcad.commands.run("timeline.delete", { id }).catch(() => {});
     throw e;
   }
-  return made.filter((_, i) => i % 2 === 0);
+  return ids;
 }
+
+// ---- The panel's preview: a draft feature, changed with previews that Undo doesn't see, and undone when
+// it's no longer wanted. (PhysCAD can only preview changes to a feature that is in the document.)
+const drafts = async () => (await physcad.features.list()).filter((f) => f.params.draft).map((f) => f.id);
+const wholeDocument = async () => JSON.stringify(await physcad.commands.run("document.getJson", {}));
+async function endDraft() {
+  if (!(await drafts()).length) return;
+  await physcad.features.endPreview();
+  // Picking things is undone a step at a time too: go back past that, but not past a change to the model.
+  const before = await wholeDocument();
+  let steps = 0;
+  while (steps < 200) {
+    const { canUndo } = await physcad.commands.run("edit.undo", {}).catch(() => ({ canUndo: false }));
+    steps++;
+    if (!(await drafts()).length) return;
+    if (!canUndo || (await wholeDocument()) !== before) break;
+  }
+  // Something else was done since, or it was left from before: put all that back, and delete it instead.
+  while (steps--) await physcad.commands.run("edit.redo", {}).catch(() => {});
+  for (const id of await drafts()) await physcad.commands.run("timeline.delete", { id });
+}
+let drafting = Promise.resolve(); // one at a time: the panel may close while one is being shown
+physcad.commands.register({
+  id: "extrusionPreview",
+  title: "Aluminum Extrusion Preview",
+  description: "Used by the panel: show what aluminumExtrusionGenerator would place on these picks, or without picks take that away.",
+  params: { type: "object", properties: { picks: { type: "array", items: { type: "object" } } } },
+  run: (args) => (drafting = drafting.catch(() => {}).then(() => showDraft(args))),
+});
+async function showDraft(args) {
+  if (!args.picks?.length) { await endDraft(); return { id: null, missing: 0 }; }
+  const params = checked(args), { direction = "out", turn = 0 } = args;
+  const all = await placements(params, args);
+  const poses = all.flatMap(({ target, own }) => {
+    const pose = poseOn(target, direction, turn);
+    return pose ? [{ ...pose, length: own.length, along: own.along }] : [];
+  }).slice(0, 100);
+  if (!poses.length) { await endDraft(); return { id: null, missing: all.length }; }
+  const draft = { ...params, poses, draft: true };
+  let [id] = await drafts();
+  if (id) await physcad.features.update(id, draft, { preview: true });
+  else id = await physcad.features.add("extrusion", draft);
+  return { id, missing: all.length - poses.length };
+}
+physcad.events.on("panelClosed", () => physcad.commands.run("extrusionPreview", {}).catch(() => {}));
 
 // Adds an extrusion at the origin along +Z, or one jointed to each thing picked (`picks`) or, given
 // `id`, changes one. `preview` shows a change without keeping it.
 physcad.commands.register({
   id: "aluminumExtrusionGenerator",
   title: "Aluminum Extrusion Generator",
-  description: "Generate a T-slot or V-slot aluminum extrusion running along +Z, its reference point on the origin; or, with picks, one rigidly jointed by that point to each thing picked. New bodies are Aluminum 6061-T6.",
+  description: "Generate a T-slot or V-slot aluminum extrusion running along +Z, its reference point on the origin; or, with picks, one placed by that point on each thing picked, rigidly jointed if that is on a body. They go in the active component. New bodies are Aluminum 6061-T6.",
   params: {
     type: "object",
     properties: {
@@ -154,10 +250,11 @@ physcad.commands.register({
       bore: { type: "number", description: "Center bore diameter, mm; 0 for none (default: the series' own)" },
       reference: { type: "array", items: { type: "number" }, description: "The profile's point [x, y] that is placed, mm from its center (default [0, 0])" },
       along: { type: "string", enum: ["start", "middle", "end"], description: "Where along the length that point is (default start)" },
-      picks: { type: "array", items: { type: "object" }, description: "Place on these, as selection.get gives them: faces, edges, corners (vertex), sketch points, origin planes. A face given with edges or corners says which way is out" },
-      edgePoint: { type: "string", enum: ["start", "middle", "end"], description: "With edges in picks: which point of the edge (default middle; the center of a round one)" },
-      direction: { type: "string", enum: ["out", "in", "flat"], description: "With picks: runs out of the face, into it, or flat along it with its +Y side out (default out)" },
+      picks: { type: "array", items: { type: "object" }, description: "Place on these, as selection.get gives them: faces, edges, corners (vertex), sketch lines, arcs and circles (entity), sketch points, origin planes. A face given with edges or corners says which way is out" },
+      edgePoint: { type: "string", enum: ["start", "middle", "end"], description: "With edges or sketch lines in picks: which point of it (default middle; the center of a round one)" },
+      direction: { type: "string", enum: ["out", "in", "flat"], description: "With picks: runs out of the face, into it, or flat along it, and along a picked edge or sketch line, with its +Y side out (default out)" },
       turn: { type: "number", description: "With picks: turn about the way out, degrees (default 0)" },
+      matchLength: { type: "boolean", description: "With picks: on straight edges and sketch lines, use their own length instead of length; with direction flat it runs end to end (default false)" },
       id: { type: "string", description: "An extrusion feature to change, instead of adding one" },
       preview: { type: "boolean", description: "With id: show the change without keeping it" },
     },
@@ -165,11 +262,16 @@ physcad.commands.register({
   },
   async run(args) {
     const params = checked(args);
+    if (args.id) {
+      const { poses } = (await physcad.features.get(args.id)).params;
+      if (poses) params.poses = poses; // it stays where it was placed
+    }
     if (args.id && args.preview) {
       await physcad.features.update(args.id, params, { preview: true });
       return { id: args.id, ...params };
     }
     if (args.picks && !args.id) {
+      await endDraft();
       const ids = await place(params, args);
       await physcad.storage.set("last", params);
       return { ids, ...params };
@@ -180,7 +282,8 @@ physcad.commands.register({
     const { error } = await physcad.features.get(id);
     if (error) throw new Error(error);
     if (!args.id) await setMaterial(id);
-    await physcad.storage.set("last", params);
+    const { poses, ...last } = params;
+    await physcad.storage.set("last", last);
     return { id, ...params };
   },
 });

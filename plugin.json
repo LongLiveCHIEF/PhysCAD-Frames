@@ -30,6 +30,7 @@
     "src/**",
     "docs/**",
     "tasks/**",
+    "tests/**",
     ".versionrc.mjs",
     "dist/**",
     "node_modules/**"
