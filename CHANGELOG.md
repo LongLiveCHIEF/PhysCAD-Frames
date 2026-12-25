@@ -4,6 +4,21 @@ Changes to Frames, newest version first. Versions follow
 [Semantic Versioning](https://semver.org) and commits follow
 [Conventional Commits](https://www.conventionalcommits.org), in the layout Commitizen uses.
 
+## [0.5.0](https://github.com/LongLiveCHIEF/PhysCAD-Frames/compare/v0.4.0...v0.5.0) (2026-12-25)
+
+### ⚠ BREAKING CHANGES
+
+* the plugin id is now `com.github.longlivechief.frames`
+  instead of `com.github.longlivechief.aluminum-extrusion-generator`. The
+  plugin's command names include the id, so they change too. PhysCAD may
+  treat Frames as a separate plugin from an installed Aluminum Extrusion
+  Generator.
+
+### Feat
+
+* rename the plugin to Frames ([501735d](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/501735d797c7f060dce4c15cc2929269087cab89))
+* show an assembled frame on the toolbar button ([7376004](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/7376004abf4dfd7012ef98542b25d37c55ea8d0b))
+
 ## [0.4.0](https://github.com/LongLiveCHIEF/PhysCAD-Frames/compare/v0.3.0...v0.4.0) (2026-12-24)
 
 ### Feat
