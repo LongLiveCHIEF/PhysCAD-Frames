@@ -1,4 +1,4 @@
-# Aluminum Extrusion Generator
+# Frames
 
 A PhysCAD plugin that makes T-slot or V-slot aluminum extrusions: 20, 30 or 40 mm series, 1 to 4 cells each way,
 any length up to 6000 mm, with an optional center bore. It also makes [standard steel tube and pipe and PVC pipe](#tube-and-pipe).
