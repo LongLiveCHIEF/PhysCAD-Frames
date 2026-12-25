@@ -1,14 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { readFileSync } from "node:fs";
-import vm from "node:vm";
-
-const load = (file, globals = {}) => {
-  const context = vm.createContext(globals);
-  vm.runInContext(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), context, { filename: file });
-  return context;
-};
-const plain = (v) => JSON.parse(JSON.stringify(v));
+import { load, plain } from "./load.mjs";
 
 // Frames are built by build.js, trimmed by main.js's frameTrim, and looked at as points in space: a joint is right when no
 // point is in two frames, and none that was in a frame before is missing where they meet.

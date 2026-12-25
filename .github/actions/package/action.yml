@@ -1,0 +1,24 @@
+name: Package the plugin
+description: Builds this plugin's .physcadplugin file into dist/, for both workflows
+outputs:
+  file:
+    description: The path of the package
+    value: ${{ steps.package.outputs.file }}
+runs:
+  using: composite
+  steps:
+    - id: package
+      uses: LongLiveCHIEF/physcad-plugin-action@bdcd32f69272f26ff6e008e75eaa04566d30b927 # its first commit; no version yet
+      with:
+        # The same files as FILES in tasks/release.mjs, which packages releases made on your own computer.
+        files: |
+          plugin.json
+          main.js
+          build.js
+          profiles.json
+          panel.html
+          panel.js
+          trim.html
+          trim.js
+          icon.svg
+          trim.svg

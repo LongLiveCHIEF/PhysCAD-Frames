@@ -1,0 +1,60 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Dry run (build the package and show the release notes, but publish nothing)
+        type: boolean
+        default: true
+      release-as:
+        description: "Version to use instead of the one worked out from the commits: major, minor, patch or such as 1.0.0"
+        type: string
+
+concurrency: release # one at a time
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # pushes the release commit and tag, and creates the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the version is worked out from the commits since the last tag
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: node npm:commit-and-tag-version
+      - name: Prepare the release
+        env:
+          RELEASE_AS: ${{ inputs.release-as }}
+          GH_TOKEN: ${{ github.token }}
+          MISE_TASK_RUN_AUTO_INSTALL: "false" # the rest of mise.toml isn't needed; the runner has gh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          args=(--prepare)
+          if [ -n "$RELEASE_AS" ]; then args+=(--release-as "$RELEASE_AS"); fi
+          mise run release "${args[@]}"
+          cat dist/release-notes.md >> "$GITHUB_STEP_SUMMARY"
+      - id: package
+        uses: ./.github/actions/package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.package.outputs.file }}
+          archive: false # it is a zip already
+          if-no-files-found: error
+      - name: Publish the release
+        if: ${{ !inputs.dry-run }}
+        env:
+          PACKAGE: ${{ steps.package.outputs.file }}
+          GH_TOKEN: ${{ github.token }}
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+        run: mise run release --publish "$PACKAGE"
