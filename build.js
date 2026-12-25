@@ -23,14 +23,78 @@ function pocket(size, s) {
   ];
 }
 
-// Runs a blank along Z, less its cutters, with the reference point on the body's own origin, so a joint made
-// there holds when sizes change.
-function assemble(name, blank, cutters, { length, reference = [0, 0], along = "start" }) {
-  const at = [reference[0], reference[1], { start: 0, middle: length / 2, end: length }[along]];
-  for (const s of [blank, ...cutters]) s.move = s.move.map((v, i) => v - at[i]);
+// Trims cut an end to a joint. Each is { end, offset, normal, cope? }: a plane across the center line of the profile's
+// overall size, offset mm past that end (less than 0: short of it), its normal pointing out of what is kept. cope is a
+// round frame to fit against as well: { r, at, dir }, a point on its center line and which way that runs. All are
+// measured from the profile's center and that end, so they hold when the reference point or the length is changed.
+// Returns how far past each end the blank has to run, the solids to cut from it, and the length from tip to tip.
+function trimmed(trims, [[x0, x1], [y0, y1]], length) {
+  const past = { start: 0, end: 0 }, cutters = [], W = x1 - x0, H = y1 - y0, center = [(x0 + x1) / 2, (y0 + y1) / 2];
+  // A solid's axes, given one: any two square to it, for the matrix that turns it that way.
+  const facing = (n) => {
+    const flat = Math.hypot(n[0], n[2]), u = flat > 1e-6 ? [n[2] / flat, 0, -n[0] / flat] : [1, 0, 0];
+    return [u, [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]], n];
+  };
+  const placed = (solid, [u, v, n], at) => cutters.push({ ...solid, matrix: [...u, 0, ...v, 0, ...n, 0, ...at, 1], move: [...center, 0] });
+  let long = length;
+  for (const end of ["start", "end"]) {
+    const own = trims.filter((t) => t.end === end), z = end === "end" ? length : 0;
+    if (!own.length) continue;
+    // A slanted plane reaches furthest at a corner of the profile; the blank runs 1 mm past that, to cut cleanly.
+    const slants = own.map(({ normal: n }) => (Math.abs(n[0]) * W + Math.abs(n[1]) * H) / 2 / Math.abs(n[2]));
+    past[end] = Math.min(...own.map(({ offset }, i) => offset + (slants[i] > 1e-6 ? slants[i] + 1 : 0)));
+    long += Math.min(...own.map(({ offset }, i) => offset + slants[i]));
+    for (const { offset, normal: n, cope } of own) {
+      const size = 4 * (W + H) / Math.abs(n[2]) + 10;
+      if (cope) {
+        const h = size + 4 * cope.r, axes = facing(cope.dir);
+        // Its middle is where it passes closest to the center line.
+        const [dx, dy] = cope.dir, k = (cope.at[0] * dx + cope.at[1] * dy) / (dx * dx + dy * dy) + h / 2;
+        placed({ op: "cylinder", r: cope.r, h }, axes, cope.at.map((c, i) => c - k * cope.dir[i] + (i === 2 ? z : 0)));
+      }
+      if (Math.hypot(n[0], n[1]) < 1e-6 && past[end] <= offset + 1e-9) continue; // the blank ends there, or before
+      // A box standing on the plane, big enough to take all that is past it.
+      const axes = facing(n), [u, v] = axes;
+      placed({ op: "box", size: [size, size, size] }, axes, [0, 0, end === "end" ? z + offset : -offset].map((c, i) => c - (u[i] + v[i]) * size / 2));
+    }
+  }
+  if (length + past.start + past.end <= 0) throw new Error("The trims leave nothing of this frame");
+  return { past, cutters, long };
+}
+
+// An outline's overall size, as [[least x, most x], [least y, most y]].
+function outlineBox(outline) {
+  const pts = outline.flatMap((c) => {
+    if (c.line) return c.line;
+    let [x, y, r] = c.circle ?? [];
+    if (c.arc) {
+      const [a, m, b] = c.arc, [mx, my, bx, by] = [m[0] - a[0], m[1] - a[1], b[0] - a[0], b[1] - a[1]];
+      const d = 2 * (mx * by - my * bx), mm = mx * mx + my * my, bb = bx * bx + by * by;
+      if (Math.abs(d) < 1e-9) return c.arc; // straight
+      [x, y] = [(by * mm - my * bb) / d, (mx * bb - bx * mm) / d];
+      r = Math.hypot(x, y);
+      [x, y] = [x + a[0], y + a[1]];
+      const side = (p) => bx * (p[1] - a[1]) - by * (p[0] - a[0]);
+      return [a, b, ...[[x + r, y], [x, y + r], [x - r, y], [x, y - r]].filter((p) => side(p) * side(m) > 0)];
+    }
+    return [[x - r, y - r], [x + r, y + r]];
+  });
+  return [0, 1].map((k) => [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))]);
+}
+
+// Runs a blank along Z, less its cutters and what its trims take off, with the reference point on the body's own
+// origin, so a joint made there holds when sizes change. The blank and the cutters are given at the whole length.
+function assemble(name, blank, cutters, { length, reference = [0, 0], along = "start", trims = [] }, box) {
+  const { past, cutters: ends, long } = trimmed(trims, box, length);
+  for (const s of [blank, ...cutters]) {
+    s.h += past.start + past.end;
+    s.move[2] -= past.start;
+  }
+  const at = [reference[0], reference[1], { start: 0, middle: length / 2, end: length }[along]], all = [...cutters, ...ends];
+  for (const s of [blank, ...all]) s.move = s.move.map((v, i) => v - at[i]);
   return {
-    name: `${name}${Math.round(length * 100) / 100}`,
-    solid: cutters.length ? { op: "cut", solids: [blank, ...cutters] } : blank,
+    name: `${name}${Math.round(long * 100) / 100}`,
+    solid: all.length ? { op: "cut", solids: [blank, ...all] } : blank,
   };
 }
 
@@ -42,7 +106,7 @@ function loopSolid(loop, h, z) {
 function member({ section, ...params }) {
   const [outline, ...holes] = section.loops, { length } = params;
   // Cutters run 1 mm past both ends so no cut ends flush with a face.
-  return assemble(`${section.name} x `, loopSolid(outline, length, 0), holes.map((h) => loopSolid(h, length + 2, -1)), params);
+  return assemble(`${section.name} x `, loopSolid(outline, length, 0), holes.map((h) => loopSolid(h, length + 2, -1)), params, outlineBox(outline));
 }
 
 function extrusion(params, api) {
@@ -97,7 +161,7 @@ function extrusion(params, api) {
   }
 
   const blank = { op: "extrude", profile: outline, h: length, move: [0, 0, 0] };
-  return assemble(`${profile === "v" ? "V-slot" : "T-slot"} extrusion ${W}x${H}x`, blank, cutters, params);
+  return assemble(`${profile === "v" ? "V-slot" : "T-slot"} extrusion ${W}x${H}x`, blank, cutters, params, [[-W / 2, W / 2], [-H / 2, H / 2]]);
 }
 
 // poses: where to put it, as { o, x, y, z } (its origin and axes in the document); none: at the origin.
