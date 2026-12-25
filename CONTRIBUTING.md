@@ -9,6 +9,16 @@ mise trust
 mise install
 ```
 
+## Tests
+
+```sh
+mise run test
+```
+
+This runs every `tests/*.test.mjs` with Node's own test runner. They check the geometry build.js describes, the command in
+main.js against a stand-in for PhysCAD, and the files plugin.json names. They don't cover how PhysCAD draws it or
+how the panel behaves, so try those in PhysCAD. GitHub runs the tests on each pull request and each push to `main`.
+
 ## Commits and versions
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org), as Commitizen writes them. Versions follow
@@ -26,7 +36,11 @@ plugin.json or add versions to CHANGELOG.md by hand: releasing does both. Its se
 
 ## Releasing
 
-Releasing needs the GitHub CLI signed in (`gh auth login`), and permission to push to `main`.
+On GitHub, open **Actions**, then **Release**, then **Run workflow**, on `main`. It runs the tests first. *Dry run* is ticked to begin
+with: it shows the next version's release notes and attaches the built package to the run, but publishes nothing. Install that
+package in PhysCAD and try it, then run the workflow again with *Dry run* unticked to publish.
+
+The same can be done from your own computer. That needs the GitHub CLI signed in (`gh auth login`), and permission to push to `main`.
 
 1. Merge the changes into `main`, then switch to `main` and pull.
 2. Check it. This shows the next version and its release notes and builds the package, but commits, tags and publishes nothing:
@@ -42,16 +56,18 @@ Releasing needs the GitHub CLI signed in (`gh auth login`), and permission to pu
    mise run release
    ```
 
-The task updates plugin.json and CHANGELOG.md in a `chore(release): 1.2.3` commit, tags it `v1.2.3`, and pushes both
+Either way, the task updates plugin.json and CHANGELOG.md in a `chore(release): 1.2.3` commit, tags it `v1.2.3`, and pushes both
 straight to `main`. Then it creates a GitHub release with those changes as its notes and the `.physcadplugin` file attached.
 
-To choose the version yourself, add `--release-as` with a version, or `major`, `minor` or `patch`. Version 1.0.0 has to
+To choose the version yourself, fill in the workflow's version box, or add `--release-as` with a version, or `major`, `minor` or `patch`. Version 1.0.0 has to
 be chosen this way. A version with a suffix, such as `--release-as 1.2.3-beta.1`, is marked as a pre-release.
 
 It stops before changing anything if you are not on `main`, have uncommitted changes, are not level with `origin/main`,
 or there is nothing to release. If it stops after pushing but before publishing, run it again and it carries on from there.
 
-The package holds only the files listed in `FILES` in tasks/release.mjs. Add any new file the plugin needs to that list.
+The package holds only the files listed in .github/actions/package/action.yml, which the workflows use with the
+[packaging action](https://github.com/LongLiveCHIEF/physcad-plugin-action), and in `FILES` in tasks/release.mjs, which
+`mise run release` uses on your own computer. Add any new file the plugin needs to both; a test checks that they match.
 
 ## Adding a task
 
