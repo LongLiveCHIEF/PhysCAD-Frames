@@ -65,7 +65,9 @@ be chosen this way. A version with a suffix, such as `--release-as 1.2.3-beta.1`
 It stops before changing anything if you are not on `main`, have uncommitted changes, are not level with `origin/main`,
 or there is nothing to release. If it stops after pushing but before publishing, run it again and it carries on from there.
 
-The package holds only the files listed in `FILES` in tasks/release.mjs. Add any new file the plugin needs to that list.
+The package holds only the files listed in .github/actions/package/action.yml, which the workflows use with the
+[packaging action](https://github.com/LongLiveCHIEF/physcad-plugin-action), and in `FILES` in tasks/release.mjs, which
+`mise run release` uses on your own computer. Add any new file the plugin needs to both; a test checks that they match.
 
 ## Adding a task
 

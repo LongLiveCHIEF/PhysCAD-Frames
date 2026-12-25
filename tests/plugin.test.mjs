@@ -13,6 +13,12 @@ test("plugin.json points at files and panels that exist", () => {
   for (const { kind, panel } of plugin.features) if (panel) assert.ok(panels.includes(panel), `${kind} opens a panel that isn't there: ${panel}`);
 });
 
+test("releases package the same files from GitHub as from your own computer", () => {
+  const [, list] = read("tasks/release.mjs").match(/^const FILES = (\[.*?\]);/ms);
+  const [, block] = read(".github/actions/package/action.yml").match(/^ +files: \|\n((?: +\S+\n)+)/m);
+  assert.deepEqual(block.trim().split(/\s+/), JSON.parse(list));
+});
+
 test("each panel's scripts exist and parse", () => {
   for (const { html } of plugin.ui) {
     const scripts = [...read(html).matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);

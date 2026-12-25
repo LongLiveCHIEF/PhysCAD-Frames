@@ -22,3 +22,4 @@ jobs:
       - run: mise run test
         env:
           MISE_TASK_RUN_AUTO_INSTALL: "false" # the other tools are only for releasing
+      - uses: ./.github/actions/package # fails when a file the plugin needs is left out
