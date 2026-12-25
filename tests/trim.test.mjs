@@ -18,18 +18,37 @@ const SAME = { o: [0, 0, 0], axes: [X, Y, Z] };
 const turnBy = (axes, v) => v.map((_, i) => axes.reduce((sum, axis, k) => sum + axis[i] * v[k], 0));
 const moveBy = ({ o, axes }, p) => turnBy(axes, p).map((v, i) => v + o[i]);
 
-let commands, features, moved, buildError;
+// Its history is a list of whole documents, one more for each command that changes something, as in PhysCAD; `extra` is anything else in the document.
+let commands, features, moved, buildError, events, history, at, front, extra, dirty;
+const snapshot = () => JSON.stringify({ features: [...features], extra });
+const record = () => { dirty = false; history.splice(++at, Infinity, snapshot()); };
+const go = (step) => {
+  if (!history[at + step]) return { canUndo: at > 0 };
+  const state = JSON.parse(history[at += step]);
+  features = new Map(state.features);
+  extra = state.extra;
+  return { canUndo: at > 0 };
+};
+const answers = {
+  "inspect.body": ({ body }) => ({ faces: facesOf(body) }),
+  "document.getJson": () => snapshot(),
+  "edit.undo": () => go(-1),
+  "edit.redo": () => go(1),
+};
 beforeEach(() => {
-  commands = {}; features = new Map(); moved = {}; buildError = null;
+  commands = {}; features = new Map(); moved = {}; buildError = null; events = {}; history = []; at = -1; front = "d1"; extra = 0; dirty = false;
   load("main.js", {
+    setTimeout() {},
     physcad: {
       tx: (text, ...args) => text.replace(/\{(\d+)\}/g, (_, i) => args[i]),
-      commands: { register: (def) => { commands[def.id] = def; }, run: async (id, args) => id === "inspect.body" ? { faces: facesOf(args.body) } : undefined },
+      commands: { register: (def) => { commands[def.id] = { run: async (args) => { try { return await def.run(args); } finally { if (dirty) record(); } } }; }, run: async (id, args) => commands[id] ? commands[id].run(args) : answers[id]?.(args) },
+      document: { current: async () => ({ id: front }) },
       features: {
-        update: async (id, params) => { features.get(id).params = plain(params); return id; },
+        update: async (id, params) => { features.get(id).params = plain(params); dirty = true; return id; },
+        list: async () => [...features.values()],
         get: async (id) => ({ ...plain(features.get(id)), error: features.get(id).params.trims ? buildError : null }),
       },
-      storage: { set: async () => {} }, events: { on() {} }, ui: { addToolbarButton() {} },
+      storage: { set: async () => {} }, events: { on: (name, fn) => { (events[name] ??= []).push(fn); } }, ui: { addToolbarButton() {} },
     },
   });
 });
@@ -240,4 +259,73 @@ for (const [what, make] of [["a pipe", pipe(12)], ["a thinner pipe", pipe(8)], [
 test("a pipe that was moved is refused, as nothing tells how it is turned", async () => {
   frame("a", [0, 0, 0], X, pipe(12)); frame("b", [0, 0, 0], Y, { ...pipe(12), motion: { o: [5, 0, 0], axes: [X, Y, Z] } });
   await assert.rejects(trim("miter", "a", "b"), /b is round and has been moved/);
+});
+
+// ---- The panel's preview.
+const preview = async (joint, ...frames) => plain(await commands.trimPreview.run({ frames, joint }));
+const closePanel = async () => { for (const fn of events.panelClosed) fn({ panel: "trim" }); await commands.trimPreview.run({}); };
+const corner = () => { frame("a", [0, 0, 0], X); frame("b", [0, 0, 0], Y); frame("c", [200, 0, 0], Y); record(); };
+const allTrims = () => ["a", "b", "c"].map((id) => trimsOf(id));
+
+test("closing the panel without Trim puts every frame back, and leaves nothing to undo", async () => {
+  corner();
+  await trim("butt", "a", "c"); // there before the panel was opened
+  const before = snapshot(), step = at;
+  await preview("miter", "a", "b");
+  assert.equal(trimsOf("b").length, 1);
+  await preview("miter", "a", "b", "c");
+  await preview("butt", "b", "a", "c");
+  await preview("none", "a", "b", "c");
+  await closePanel();
+  assert.equal(snapshot(), before);
+  assert.equal(at, step);
+});
+
+test("the preview follows the order: whichever is higher runs through", async () => {
+  corner();
+  const offsets = () => ["a", "b"].map((id) => trimsOf(id)[0].offset);
+  await preview("butt", "a", "b");
+  assert.deepEqual(offsets(), [10, -10]);
+  await preview("butt", "b", "a");
+  assert.deepEqual(offsets(), [-10, 10]);
+});
+
+test("a frame taken off the list goes back to how it was", async () => {
+  corner();
+  await preview("miter", "a", "b", "c");
+  await preview("miter", "a", "b");
+  assert.deepEqual([trimsOf("a").map((t) => t.with), trimsOf("c")], [["b"], []]);
+  assert.match((await preview("miter", "a")).problem, /at least two/);
+  assert.deepEqual(allTrims(), [[], [], []]);
+  assert.match((await preview("miter", "b", "c")).problem, /None of these frames meet/);
+});
+
+test("what was done to the model meanwhile stays when the preview goes", async () => {
+  corner();
+  await preview("miter", "a", "b");
+  extra = "something drawn"; record();
+  await closePanel();
+  assert.deepEqual(allTrims(), [[], [], []]);
+  assert.equal(extra, "something drawn");
+});
+
+test("a tool in use isn't put down by undoing the preview", async () => {
+  corner();
+  await preview("miter", "a", "b");
+  const step = at;
+  for (const fn of events.toolChanged) fn({ tool: "extrude" });
+  await closePanel();
+  assert.deepEqual(allTrims(), [[], [], []]);
+  assert.ok(at > step, "put back as a change, not by undo");
+});
+
+test("closed while another document is in front, it is put back once its own is", async () => {
+  corner();
+  await preview("miter", "a", "b");
+  front = "d2";
+  await closePanel();
+  assert.equal(trimsOf("a").length, 1);
+  front = "d1";
+  await commands.trimPreview.run({}); // as its timer does
+  assert.deepEqual(allTrims(), [[], [], []]);
 });

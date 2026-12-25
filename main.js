@@ -763,6 +763,114 @@ physcad.commands.register({
   },
 });
 
+// What joining these frames comes to: how many joints, and the new trims of each that changes. trimsOf: the trims to
+// start from, where those a frame has now are only a preview.
+async function planTrims(given, joint, trimsOf = new Map()) {
+  if (!JOINTS.includes(joint)) throw new Error(physcad.tx("The joint must be miter, butt or none"));
+  const ids = [...new Set(given)];
+  if (!ids.length || (joint !== "none" && ids.length < 2)) throw new Error(physcad.tx("Pick at least two frames that meet"));
+  const frames = await Promise.all(ids.map(async (id) => frameOf(await physcad.features.get(id))));
+  const plan = joinFrames(frames.map((f) => ({ ...f, trims: trimsOf.get(f.id) ?? f.trims })), joint);
+  if (joint !== "none" && !plan.joints) throw new Error(physcad.tx("None of these frames meet at an end"));
+  return plan;
+}
+
+// Gives frames their trims (id -> trims), all of them or, when one can't be built, none.
+async function setTrims(trims) {
+  const done = [];
+  try {
+    for (const [id, own] of trims) {
+      const { params } = await physcad.features.get(id);
+      done.push([id, params]);
+      await physcad.features.update(id, { ...params, trims: own });
+      const { error } = await physcad.features.get(id);
+      if (error) throw new Error(error);
+    }
+  } catch (e) {
+    for (const [id, params] of done.reverse()) await physcad.features.update(id, params).catch(() => {});
+    throw e;
+  }
+}
+
+// ---- The Trim panel's preview. PhysCAD's own previews are of one feature, and a joint changes two, so the frames are
+// really trimmed, and that is undone when the panel is closed or before Trim does it for good.
+// { doc, trims, seen }: the document, what each frame's trims were (id -> trims), and the document as it was before the
+// preview and after each change to it.
+let trimming = null;
+const sameTrims = (a = [], b = []) => JSON.stringify(a) === JSON.stringify(b);
+
+async function previewTrims({ frames, joint }) {
+  const doc = (await physcad.document.current()).id;
+  if (trimming && trimming.doc !== doc) throw new Error(physcad.tx("Another document still shows a trim preview: go back to it first"));
+  const was = new Map(trimming?.trims);
+  let plan = { joints: 0, trims: new Map() }, problem = null;
+  // What can't be joined shows as it was.
+  try { plan = await planTrims(frames, joint, was); } catch (e) { problem = e.message; }
+  const next = new Map([...was, ...plan.trims]), changes = new Map();
+  for (const [id, own] of next) {
+    const now = await physcad.features.get(id).catch(() => null);
+    if (!now) { was.delete(id); continue; } // deleted meanwhile
+    if (!was.has(id)) was.set(id, now.params.trims ?? []);
+    if (!sameTrims(now.params.trims, own)) changes.set(id, own);
+  }
+  if (changes.size) {
+    const seen = trimming?.seen ?? [await wholeDocument()];
+    // Known before anything changes, so that it's put back even if this is cut short.
+    trimming = { doc, trims: was, seen };
+    await setTrims(changes);
+    seen.push(await wholeDocument());
+  }
+  return { joints: plan.joints, problem };
+}
+
+// Undoes the preview's steps, so that Undo and Redo don't go through them. Picking things is undone a step at a time too.
+// false: something else was done since, or a tool is in use, which Undo would put down.
+async function undoTrimPreview({ seen }) {
+  let now = await wholeDocument(), steps = 0;
+  if (now === seen[0]) return true;
+  if (tool || !seen.includes(now)) return false;
+  while (steps < 200) {
+    const { canUndo } = await physcad.commands.run("edit.undo", {}).catch(() => ({ canUndo: false }));
+    steps++;
+    const then = await wholeDocument();
+    if (then === seen[0]) return true;
+    if (!canUndo || (then !== now && !seen.includes(then))) break;
+    now = then;
+  }
+  while (steps--) await physcad.commands.run("edit.redo", {}).catch(() => {});
+  return false;
+}
+
+async function endTrimPreview() {
+  if (!trimming) return;
+  // Only the document in front can be changed: this one's turn comes when it's back there.
+  if ((await physcad.document.current().catch(() => null))?.id !== trimming.doc) {
+    setTimeout(() => physcad.commands.run("trimPreview", {}).catch(() => {}), 1000);
+    return;
+  }
+  if (!(await undoTrimPreview(trimming))) {
+    const back = new Map();
+    for (const [id, own] of trimming.trims) {
+      const now = await physcad.features.get(id).catch(() => null);
+      if (now && !sameTrims(now.params.trims, own)) back.set(id, own);
+    }
+    await setTrims(back);
+  }
+  trimming = null;
+}
+
+physcad.commands.register({
+  id: "trimPreview",
+  title: "Trim Frames Preview",
+  description: "Used by the panel: show what frameTrim would do. Without frames, put them back as they were.",
+  params: {
+    type: "object",
+    properties: { frames: { type: "array", items: { type: "string" } }, joint: { type: "string", enum: JOINTS } },
+  },
+  run: (args) => (drafting = drafting.catch(() => {}).then(() => (args.frames ? previewTrims(args) : endTrimPreview()))),
+});
+physcad.events.on("panelClosed", ({ panel }) => { if (panel === "trim") physcad.commands.run("trimPreview", {}).catch(() => {}); });
+
 // Trims the ends of frames where they meet: see joinFrames.
 physcad.commands.register({
   id: "frameTrim",
@@ -777,27 +885,10 @@ physcad.commands.register({
     required: ["frames", "joint"],
     additionalProperties: false,
   },
-  async run({ frames: given, joint }) {
-    if (!JOINTS.includes(joint)) throw new Error(physcad.tx("The joint must be miter, butt or none"));
-    const ids = [...new Set(given)];
-    if (!ids.length || (joint !== "none" && ids.length < 2)) throw new Error(physcad.tx("Pick at least two frames that meet"));
-    const features = await Promise.all(ids.map((id) => physcad.features.get(id)));
-    const { joints, trims } = joinFrames(await Promise.all(features.map(frameOf)), joint);
-    if (joint !== "none" && !joints) throw new Error(physcad.tx("None of these frames meet at an end"));
-    const changed = features.filter((f) => trims.has(f.id)), done = [];
-    try {
-      for (const f of changed) {
-        done.push(f);
-        await physcad.features.update(f.id, { ...f.params, trims: trims.get(f.id) });
-        const { error } = await physcad.features.get(f.id);
-        if (error) throw new Error(error);
-      }
-    } catch (e) {
-      // Leave no joint half made.
-      for (const f of done.reverse()) await physcad.features.update(f.id, f.params).catch(() => {});
-      throw e;
-    }
-    return { joints, changed: changed.map((f) => f.id) };
+  async run({ frames, joint }) {
+    const { joints, trims } = await planTrims(frames, joint);
+    await setTrims(trims);
+    return { joints, changed: [...trims.keys()] };
   },
 });
 physcad.commands.register({ id: "openTrim", title: "Trim Frames Panel", description: "Open the Trim frames panel.", run: () => physcad.ui.openPanel("trim") });
