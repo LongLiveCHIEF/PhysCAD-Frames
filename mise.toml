@@ -9,3 +9,7 @@ gh = "latest"
 
 [task_config]
 includes = ["tasks"]
+
+[tasks.test]
+description = "Run the tests in tests/"
+run = "node --test"
