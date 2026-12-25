@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+<head><style>
+  .hint { margin: 2px 12px 6px; }
+  [hidden] { display: none !important; }
+  #list { margin: 8px 0; padding: 6px 12px; border: solid color-mix(in srgb, currentColor 18%, transparent); border-width: 1px 0; }
+  #list header { display: flex; align-items: center; gap: 6px; }
+  #list h3 { flex: 1; margin: 0; font-size: inherit; font-weight: 600; text-transform: uppercase; }
+  #pick[aria-pressed=true] { color: #4f9cff; box-shadow: inset 0 0 0 1px #4f9cff; }
+  #frames { margin: 4px 0 0; padding: 0; max-height: 240px; overflow-y: auto; list-style: none; }
+  #frames li { display: flex; align-items: center; gap: 4px; padding: 3px 0 3px 8px; }
+  #frames li + li { border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+  #frames span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #frames button { padding: 0 8px; border: 0; background: none; box-shadow: none; }
+</style></head>
+<body>
+  <pc-row label="Joint"><pc-segmented id="joint" value="miter"><button value="miter">Miter</button><button value="butt">Butt</button><button value="none">None</button></pc-segmented></pc-row>
+  <section id="list">
+    <header><h3>Frames</h3><button id="pick" aria-pressed="true" aria-label="Pick frames" title="Pick frames: click them in the model to add them">+</button><button id="flip" title="Turn the order around, so the other frame of each butt joint runs through">Flip</button><button id="clear">Clear</button></header>
+    <ol id="frames"></ol>
+  </section>
+  <p class="hint note" id="hint"></p>
+  <div class="actions"><button class="primary" id="apply">Trim</button></div>
+  <script src="trim.js"></script>
+</body>
+</html>

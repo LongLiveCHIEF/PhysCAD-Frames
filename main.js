@@ -332,6 +332,202 @@ async function place(params, args) {
   return ids;
 }
 
+// ---- Trimming frames where they meet. A frame here is { id, o, x, y, z, length, half, round }: the start of the profile's
+// center line and its axes in the document, its untrimmed length, and half the profile's width and height; round, if it's
+// a circle. The center line is that of the profile's overall size, wherever its own origin is. Joints go by the untrimmed
+// frames, so trimming again gives the same result, and by nothing else of the profile.
+const plus = (a, b, k = 1) => a.map((v, i) => v + k * b[i]);
+const JOINTS = ["miter", "butt", "none"];
+
+// A profile's overall size: its center, half its width and height, and whether it's round.
+function profileSize({ section, series, columns, rows }) {
+  if (!section) return { center: [0, 0], half: [columns * series / 2, rows * series / 2], round: false };
+  const [outline] = section.loops;
+  const pts = outline.flatMap((c) => {
+    if (c.line) return c.line;
+    if (c.circle) { const [x, y, r] = c.circle; return [[x - r, y - r], [x + r, y + r]]; }
+    const [a, m, b] = c.arc, [x, y] = arcCenter({ a, m, b }), r = Math.hypot(a[0] - x, a[1] - y);
+    if (!Number.isFinite(r)) return c.arc; // straight
+    // Its furthest points up, down, left and right, if they're on it: on the same side of a to b as m.
+    const side = (p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+    return [a, b, ...[[x + r, y], [x, y + r], [x - r, y], [x, y - r]].filter((p) => side(p) * side(m) > 0)];
+  });
+  const box = [0, 1].map((k) => [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))]);
+  return { center: box.map(([a, b]) => (a + b) / 2), half: box.map(([a, b]) => (b - a) / 2), round: !!outline[0].circle };
+}
+
+// The frame a feature makes, where its body is now: a joint or a move takes it from where it was built, and only
+// the body's faces tell. PhysCAD names a flat face for the way it faced when built ("f3:+x#..").
+async function frameOf({ id, name, params }) {
+  const { length, trims = [], poses, reference = [0, 0], along = "start" } = params, pose = poses?.[0];
+  const { center, half, round } = profileSize(params);
+  const { faces } = await physcad.commands.run("inspect.body", { body: id, edges: false, maxFaces: 5000 });
+  const flat = faces.filter((f) => f.surface === "plane");
+  const built = pose ? [pose.x, pose.y, pose.z] : [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  // Nothing tells how a round one is turned, so it has to be where it was built.
+  const axes = round ? built : axesNow(flat, built);
+  const lost = () => new Error(physcad.tx("Can't tell where {0} is: it was changed by another feature", name ?? id));
+  if (!axes) throw lost();
+  const [x, y, z] = axes;
+  const shift = [center[0] - reference[0], center[1] - reference[1], -{ start: 0, middle: length / 2, end: length }[along]];
+  const first = (pose?.o ?? [0, 0, 0]).map((v, i) => v + shift[0] * x[i] + shift[1] * y[i] + shift[2] * z[i]);
+  if (round && !faces.some((f) => f.surface === "cylinder" && Math.abs(f.radius - half[0]) < 1e-3
+    && Math.hypot(...cross(z, f.axis.dir)) < 1e-6 && Math.hypot(...cross(z, minus(f.axis.origin, first))) < 1e-3)) {
+    throw new Error(physcad.tx("{0} is round and has been moved or jointed, so there's no telling how it is turned. Place it on a sketch line instead, then trim it", name ?? id));
+  }
+  // Across: midway between the outermost sides.
+  const middle = round ? [x, y].map((axis) => dot(first, axis)) : [x, y].map((axis, i) => {
+    const at = flat.filter((f) => Math.abs(dot(f.normal, axis)) > 1 - 1e-6).map((f) => dot(f.centroid, axis));
+    const [low, high] = [Math.min(...at), Math.max(...at)];
+    if (!(Math.abs(high - low - 2 * half[i]) < 1e-3)) throw lost();
+    return (low + high) / 2;
+  });
+  // Along: from the faces its ends were cut to. Of parallel cuts at one end, only the one furthest in shows.
+  const starts = [];
+  for (const end of ["start", "end"]) {
+    const own = trims.filter((t) => t.end === end);
+    for (const { offset, normal } of own.length ? own : [{ offset: 0, normal: [0, 0, end === "end" ? 1 : -1] }]) {
+      if (own.some((t) => near(t.normal, normal) && t.offset < offset)) continue;
+      const n = x.map((_, i) => normal[0] * x[i] + normal[1] * y[i] + normal[2] * z[i]);
+      for (const f of flat) if (near(f.normal, n)) {
+        starts.push((dot(f.centroid, n) - middle[0] * normal[0] - middle[1] * normal[1]) / normal[2] - (end === "end" ? length + offset : -offset));
+      }
+    }
+  }
+  const votes = (t) => starts.filter((u) => Math.abs(u - t) < 1e-3).length;
+  const start = [...starts].sort((a, b) => votes(b) - votes(a))[0];
+  if (start === undefined || (round && Math.abs(start - dot(first, z)) > 1e-3)) throw lost();
+  return { id, x, y, z, half, round, length, trims, o: x.map((_, i) => middle[0] * x[i] + middle[1] * y[i] + start * z[i]) };
+}
+
+// Which way a frame's axes point now, given how they were built: of the ways its flat faces allow, the one that agrees
+// with the most of their names. null: it has none square to each other (a round one).
+function axesNow(flat, built) {
+  const named = flat.map((f) => ({ n: f.normal, name: /:([+-])([xyz])(?![a-z])/.exec(f.name) })).filter((f) => f.name)
+    .map(({ n, name: [, sign, axis] }) => ({ n, axis: "xyz".indexOf(axis), sign: sign === "-" ? -1 : 1 }));
+  const ways = [];
+  for (const { n } of named) for (const way of [n, n.map((v) => -v)]) if (!ways.some((w) => near(w, way))) ways.push(way);
+  let best = null, most = 0;
+  for (const x of ways) for (const y of ways) {
+    if (Math.abs(dot(x, y)) > 1e-6) continue;
+    const axes = [x, y, cross(x, y)];
+    const agree = named.filter(({ n, axis, sign }) => {
+      const own = axes.map((v) => dot(v, n)); // along the frame's axes, and then as it faced when built:
+      const then = [0, 1, 2].map((i) => built.reduce((sum, v, k) => sum + own[k] * v[i], 0));
+      // Halfway between two directions, its name could be either's.
+      return then.every((v, i) => i === axis || Math.abs(v) < then[axis] * sign - 1e-6);
+    }).length;
+    if (agree > most) { best = axes; most = agree; }
+  }
+  return best;
+}
+
+// How far a frame's profile reaches from its center line in a direction.
+const reach = (f, dir) => f.round ? f.half[0] * Math.hypot(dot(f.x, dir), dot(f.y, dir)) : f.half[0] * Math.abs(dot(f.x, dir)) + f.half[1] * Math.abs(dot(f.y, dir));
+// The side of a frame that faces a direction most: a point on it and its normal.
+function sideFacing(f, dir) {
+  if (f.round) {
+    const normal = unit(plus(dir, f.z, -dot(dir, f.z)));
+    return { at: plus(f.o, normal, f.half[0]), normal };
+  }
+  const [normal, half] = [[f.x, f.half[0]], [f.y, f.half[1]]]
+    .map(([axis, h]) => [axis.map((v) => v * (dot(axis, dir) < 0 ? -1 : 1)), h])
+    .sort((a, b) => dot(b[0], dir) - dot(a[0], dir))[0];
+  return { at: plus(f.o, normal, half), normal };
+}
+
+// Where two frames meet: which end of each is there (null: it runs on past), and the way each runs from there.
+// null: they don't meet, or run the same way.
+function meeting(a, b) {
+  const c = dot(a.z, b.z), sin = Math.sqrt(Math.max(0, 1 - c * c));
+  if (sin < 0.05) return null; // under 3 degrees
+  const w = minus(b.o, a.o), wa = dot(w, a.z), wb = dot(w, b.z);
+  const ta = (wa - c * wb) / (sin * sin), tb = (c * wa - wb) / (sin * sin); // where the center lines pass closest
+  const across = unit(cross(a.z, b.z));
+  if (Math.abs(dot(w, across)) > reach(a, across) + reach(b, across) + 1e-3) return null;
+  const endAt = (f, other, t) => {
+    // An end is at the joint if it's no further from the other's center line than the other's sides. Any longer and
+    // the frame sticks out past the other: it isn't to be cut there.
+    const wide = (g) => reach(g, cross(across, g.z)), near = (wide(other) + wide(f) * Math.abs(c)) / sin + 1e-3;
+    if (t < -near || t > f.length + near) return undefined;
+    const end = t < f.length / 2 ? "start" : "end";
+    return Math.abs(end === "start" ? t : t - f.length) <= near ? end : null;
+  };
+  const ends = [endAt(a, b, ta), endAt(b, a, tb)];
+  if (ends.includes(undefined) || (!ends[0] && !ends[1])) return null;
+  const away = (f, end) => (end === "end" ? f.z.map((v) => -v) : f.z);
+  return { ends, away: [away(a, ends[0]), away(b, ends[1])], across };
+}
+
+const rounded = (v) => Math.round(v * 1e9) / 1e9 + 0;
+
+// A plane in the document as a trim of a frame's end (see trimmed() in build.js).
+function trimAt(f, end, { at, normal }, other) {
+  const n = [f.x, f.y, f.z].map((axis) => dot(axis, normal));
+  if (end === "end" ? n[2] < 0.05 : n[2] > -0.05) throw new Error(physcad.tx("Two of the frames meet at too sharp an angle for this joint"));
+  const t = dot(minus(at, f.o), normal) / n[2]; // where the center line goes through it
+  return { end, with: other.id, offset: rounded(end === "end" ? t - f.length : -t), normal: n.map(rounded) };
+}
+
+// The trims that join two frames: [a's, b's], null for one that isn't cut. In a butt joint a runs through and b stops
+// against it. One that ends partway along the other stops against it, whichever joint is asked for.
+function jointTrims(a, b, joint) {
+  const m = meeting(a, b);
+  if (!m) return null;
+  const { ends, away: [da, db], across } = m;
+  if (joint === "none") return [null, null];
+  const stop = (f, end, away, against) => { // f, cut back to the side of the other that faces it
+    const side = sideFacing(against, away);
+    const normal = side.normal.map((v) => -v);
+    if (!against.round) return trimAt(f, end, { at: side.at, normal }, against);
+    // Shaped to fit round it: up to the middle of it, less the round. A little short of the middle, as two of one size
+    // would come to a knife edge there.
+    const r = against.half[0], trim = trimAt(f, end, { at: plus(side.at, normal, 0.9 * r), normal }, against);
+    const from = plus(f.o, f.z, end === "end" ? f.length : 0), own = (v) => [f.x, f.y, f.z].map((axis) => rounded(dot(v, axis)));
+    return { ...trim, cope: { r, at: own(minus(against.o, from)), dir: own(against.z) } };
+  };
+  if (!ends[0]) return [null, stop(b, ends[1], db, a)];
+  if (!ends[1]) return [stop(a, ends[0], da, b), null];
+  if (joint === "butt") {
+    // The one running through is cut level with the far side of the other.
+    return [trimAt(a, ends[0], sideFacing(b, da.map((v) => -v)), b), stop(b, ends[1], db, a)];
+  }
+  // A miter runs from the corner where the inner sides cross to the one where the outer sides do. For profiles of one
+  // size that halves the angle.
+  const inward = (f, own, other) => unit(plus(other, own, -dot(other, own)));
+  const ia = inward(a, da, db), ib = inward(b, db, da);
+  const corner = (sign) => { // seen square to both: p.ia = ka, p.ib = kb
+    const ka = dot(a.o, ia) + sign * reach(a, ia), kb = dot(b.o, ib) + sign * reach(b, ib);
+    const g = dot(ia, ib), d = 1 - g * g;
+    return plus(ia.map((v) => v * (ka - g * kb) / d), ib, (kb - g * ka) / d);
+  };
+  const inner = corner(1), along = unit(minus(inner, corner(-1)));
+  let normal = unit(cross(along, across)); // out of a, into b
+  if (dot(normal, da) > 0) normal = normal.map((v) => -v);
+  return [trimAt(a, ends[0], { at: inner, normal }, b), trimAt(b, ends[1], { at: inner, normal: normal.map((v) => -v) }, a)];
+}
+
+// Joins every two of these frames that meet. Returns the new trims of each frame that changes (id -> trims) and how
+// many joints there are. Trims to frames that aren't among these stay.
+function joinFrames(frames, joint) {
+  const ids = frames.map((f) => f.id), own = new Map(frames.map((f) => [f.id, []]));
+  let joints = 0;
+  frames.forEach((a, i) => frames.slice(i + 1).forEach((b) => {
+    const pair = jointTrims(a, b, joint);
+    if (!pair) return;
+    joints++;
+    [a, b].forEach((f, k) => { if (pair[k]) own.get(f.id).push(pair[k]); });
+  }));
+  const trims = new Map();
+  for (const f of frames) {
+    // One frame by itself, set to none: all its trims go.
+    const kept = joint === "none" && frames.length === 1 ? [] : f.trims.filter((t) => !ids.includes(t.with));
+    const next = [...kept, ...own.get(f.id)];
+    if (JSON.stringify(next) !== JSON.stringify(f.trims)) trims.set(f.id, next);
+  }
+  return { joints, trims };
+}
+
 // ---- The panel's preview: a draft feature, changed with previews that Undo doesn't see, and undone when
 // it's no longer wanted. (PhysCAD can only preview changes to a feature that is in the document.)
 const drafts = async () => (await physcad.features.list()).filter((f) => f.params.draft).map((f) => f.id);
@@ -466,8 +662,9 @@ physcad.commands.register({
   async run(given) {
     const args = await withSection(given), params = checked(args);
     if (args.id) {
-      const { poses } = (await physcad.features.get(args.id)).params;
+      const { poses, trims } = (await physcad.features.get(args.id)).params;
       if (poses) params.poses = poses; // it stays where it was placed
+      if (trims) params.trims = trims; // and its ends as they were cut
     }
     if (args.id && args.preview) {
       await physcad.features.update(args.id, params, { preview: true });
@@ -485,7 +682,7 @@ physcad.commands.register({
     const { error } = await physcad.features.get(id);
     if (error) throw new Error(error);
     if (!args.id) await setMaterial(id, params);
-    const { poses, ...last } = params;
+    const { poses, trims, ...last } = params;
     await physcad.storage.set("last", last);
     return { id, ...params };
   },
@@ -565,6 +762,137 @@ physcad.commands.register({
     return { sketch: id, profiles: curves.length ? targets.length : 0 };
   },
 });
+
+// What joining these frames comes to: how many joints, and the new trims of each that changes. trimsOf: the trims to
+// start from, where those a frame has now are only a preview.
+async function planTrims(given, joint, trimsOf = new Map()) {
+  if (!JOINTS.includes(joint)) throw new Error(physcad.tx("The joint must be miter, butt or none"));
+  const ids = [...new Set(given)];
+  if (!ids.length || (joint !== "none" && ids.length < 2)) throw new Error(physcad.tx("Pick at least two frames that meet"));
+  const frames = await Promise.all(ids.map(async (id) => frameOf(await physcad.features.get(id))));
+  const plan = joinFrames(frames.map((f) => ({ ...f, trims: trimsOf.get(f.id) ?? f.trims })), joint);
+  if (joint !== "none" && !plan.joints) throw new Error(physcad.tx("None of these frames meet at an end"));
+  return plan;
+}
+
+// Gives frames their trims (id -> trims), all of them or, when one can't be built, none.
+async function setTrims(trims) {
+  const done = [];
+  try {
+    for (const [id, own] of trims) {
+      const { params } = await physcad.features.get(id);
+      done.push([id, params]);
+      await physcad.features.update(id, { ...params, trims: own });
+      const { error } = await physcad.features.get(id);
+      if (error) throw new Error(error);
+    }
+  } catch (e) {
+    for (const [id, params] of done.reverse()) await physcad.features.update(id, params).catch(() => {});
+    throw e;
+  }
+}
+
+// ---- The Trim panel's preview. PhysCAD's own previews are of one feature, and a joint changes two, so the frames are
+// really trimmed, and that is undone when the panel is closed or before Trim does it for good.
+// { doc, trims, seen }: the document, what each frame's trims were (id -> trims), and the document as it was before the
+// preview and after each change to it.
+let trimming = null;
+const sameTrims = (a = [], b = []) => JSON.stringify(a) === JSON.stringify(b);
+
+async function previewTrims({ frames, joint }) {
+  const doc = (await physcad.document.current()).id;
+  if (trimming && trimming.doc !== doc) throw new Error(physcad.tx("Another document still shows a trim preview: go back to it first"));
+  const was = new Map(trimming?.trims);
+  let plan = { joints: 0, trims: new Map() }, problem = null;
+  // What can't be joined shows as it was.
+  try { plan = await planTrims(frames, joint, was); } catch (e) { problem = e.message; }
+  const next = new Map([...was, ...plan.trims]), changes = new Map();
+  for (const [id, own] of next) {
+    const now = await physcad.features.get(id).catch(() => null);
+    if (!now) { was.delete(id); continue; } // deleted meanwhile
+    if (!was.has(id)) was.set(id, now.params.trims ?? []);
+    if (!sameTrims(now.params.trims, own)) changes.set(id, own);
+  }
+  if (changes.size) {
+    const seen = trimming?.seen ?? [await wholeDocument()];
+    // Known before anything changes, so that it's put back even if this is cut short.
+    trimming = { doc, trims: was, seen };
+    await setTrims(changes);
+    seen.push(await wholeDocument());
+  }
+  return { joints: plan.joints, problem };
+}
+
+// Undoes the preview's steps, so that Undo and Redo don't go through them. Picking things is undone a step at a time too.
+// false: something else was done since, or a tool is in use, which Undo would put down.
+async function undoTrimPreview({ seen }) {
+  let now = await wholeDocument(), steps = 0;
+  if (now === seen[0]) return true;
+  if (tool || !seen.includes(now)) return false;
+  while (steps < 200) {
+    const { canUndo } = await physcad.commands.run("edit.undo", {}).catch(() => ({ canUndo: false }));
+    steps++;
+    const then = await wholeDocument();
+    if (then === seen[0]) return true;
+    if (!canUndo || (then !== now && !seen.includes(then))) break;
+    now = then;
+  }
+  while (steps--) await physcad.commands.run("edit.redo", {}).catch(() => {});
+  return false;
+}
+
+async function endTrimPreview() {
+  if (!trimming) return;
+  // Only the document in front can be changed: this one's turn comes when it's back there.
+  if ((await physcad.document.current().catch(() => null))?.id !== trimming.doc) {
+    setTimeout(() => physcad.commands.run("trimPreview", {}).catch(() => {}), 1000);
+    return;
+  }
+  if (!(await undoTrimPreview(trimming))) {
+    const back = new Map();
+    for (const [id, own] of trimming.trims) {
+      const now = await physcad.features.get(id).catch(() => null);
+      if (now && !sameTrims(now.params.trims, own)) back.set(id, own);
+    }
+    await setTrims(back);
+  }
+  trimming = null;
+}
+
+physcad.commands.register({
+  id: "trimPreview",
+  title: "Trim Frames Preview",
+  description: "Used by the panel: show what frameTrim would do. Without frames, put them back as they were.",
+  params: {
+    type: "object",
+    properties: { frames: { type: "array", items: { type: "string" } }, joint: { type: "string", enum: JOINTS } },
+  },
+  run: (args) => (drafting = drafting.catch(() => {}).then(() => (args.frames ? previewTrims(args) : endTrimPreview()))),
+});
+physcad.events.on("panelClosed", ({ panel }) => { if (panel === "trim") physcad.commands.run("trimPreview", {}).catch(() => {}); });
+
+// Trims the ends of frames where they meet: see joinFrames.
+physcad.commands.register({
+  id: "frameTrim",
+  title: "Trim Frames",
+  description: "Trim frames made with this plugin where they meet, with miter or butt joints, or take those trims off (none). Every two of the frames given that meet at an end are joined. One that ends partway along another is cut against its side. Frames moved or changed in size afterwards aren't trimmed again by themselves: run it again.",
+  params: {
+    type: "object",
+    properties: {
+      frames: { type: "array", items: { type: "string" }, minItems: 1, description: "Feature ids. In a butt joint the one earlier here runs through" },
+      joint: { type: "string", enum: JOINTS, description: "miter, butt or none. none with one frame takes off all its trims, with more only those between them" },
+    },
+    required: ["frames", "joint"],
+    additionalProperties: false,
+  },
+  async run({ frames, joint }) {
+    const { joints, trims } = await planTrims(frames, joint);
+    await setTrims(trims);
+    return { joints, changed: [...trims.keys()] };
+  },
+});
+physcad.commands.register({ id: "openTrim", title: "Trim Frames Panel", description: "Open the Trim frames panel.", run: () => physcad.ui.openPanel("trim") });
+physcad.ui.addToolbarButton({ command: "openTrim", tip: physcad.tx("Trim frames with miter or butt joints"), icon: "trim.svg" });
 
 // A command for the toolbar button: opens the panel.
 physcad.commands.register({ id: "open", title: "Frames", description: "Open the Frames panel.", run: () => physcad.ui.openPanel("panel") });
