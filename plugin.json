@@ -1,11 +1,11 @@
 {
-  "id": "com.github.longlivechief.aluminum-extrusion-generator",
-  "name": "Aluminum Extrusion Generator",
-  "version": "0.4.0",
+  "id": "com.github.longlivechief.frames",
+  "name": "Frames",
+  "version": "0.5.0",
   "author": "Brian Vanderbusch",
   "license": "MIT",
   "copyright": "Copyright (c) 2026 Brian Vanderbusch",
-  "description": "A physcad plugin that generates aluminum extrusion profiles based on user-defined parameters.",
+  "description": "A physcad plugin that generates frames based on user-defined parameters.",
   "apiVersion": 1,
   "main": "main.js",
   "icon": "icon.svg",
@@ -13,7 +13,7 @@
   "ui": [
     {
       "id": "panel",
-      "title": "Aluminum Extrusion Generator",
+      "title": "Frames",
       "html": "panel.html",
       "place": "right"
     },
@@ -25,7 +25,12 @@
     }
   ],
   "features": [
-    { "kind": "extrusion", "title": "Aluminum Extrusion", "build": "build.js", "panel": "panel" }
+    {
+      "kind": "extrusion",
+      "title": "Aluminum Extrusion",
+      "build": "build.js",
+      "panel": "panel"
+    }
   ],
   "devIgnore": [
     ".mcp.json",

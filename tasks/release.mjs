@@ -15,7 +15,7 @@ import { parseArgs } from "node:util";
 // What goes in the package. A new file the plugin needs has to be added here and in .github/actions/package/action.yml.
 const FILES = ["plugin.json", "main.js", "build.js", "profiles.json", "panel.html", "panel.js", "trim.html", "trim.js", "icon.svg", "trim.svg"];
 const NOTES = "dist/release-notes.md";
-const packageName = (version) => `aluminum-extrusion-generator-${version}.physcadplugin`;
+const packageName = (version) => `frames-${version}.physcadplugin`;
 const releaseMessage = (version) => `chore(release): ${version}`;
 
 const run = (command, ...rest) => execFileSync(command, rest, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
@@ -32,7 +32,7 @@ function changesIn(folder, version) {
 
 /** Commits the next version in a temporary worktree, leaving this folder and its branch alone. */
 function prepare(releaseAs) {
-  const folder = mkdtempSync(join(tmpdir(), "extrusion-release-"));
+  const folder = mkdtempSync(join(tmpdir(), "frames-release-"));
   try {
     run("git", "worktree", "add", "--quiet", "--detach", folder, "HEAD");
     // A shell, because npm's commands are .cmd files on Windows.
