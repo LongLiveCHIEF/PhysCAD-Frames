@@ -8,12 +8,17 @@ const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url));
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
 function plugin({ materials = ["aluminum-6061", "steel-1018", "pvc"] } = {}) {
-  const commands = {}, features = {}, log = [], toasts = [];
+  const commands = {}, features = {}, stored = {}, log = [], toasts = [];
   const physcad = {
     tx: (text, ...args) => text.replace(/\{(\d)\}/g, (_, i) => args[i]),
     plugin: { file: async (name) => new Uint8Array(read(name)) },
     events: { on() {} },
-    storage: { set: async () => true },
+    storage: {
+      get: async (key) => (key in stored ? JSON.parse(stored[key]) : null),
+      set: async (key, value) => { stored[key] = JSON.stringify(value); return true; },
+      remove: async (key) => delete stored[key],
+      keys: async () => Object.keys(stored),
+    },
     ui: { addToolbarButton() {}, toast: async (text) => toasts.push(text) },
     commands: {
       register: (def) => { commands[def.id] = def; },
@@ -142,4 +147,33 @@ test("T-slot and V-slot extrusions are made as before", async () => {
   assert.equal(build(features.f1.params).bodies[0].name, "T-slot extrusion 40x20x100");
   await assert.rejects(run("aluminumExtrusionGenerator", { reference: [11, 0] }), /reference point/);
   await run("aluminumExtrusionGenerator", { profile: "v", reference: [-10, 10] });
+});
+
+test("a profile of the person's own is saved, listed, used by id, replaced only when asked, and removed", async () => {
+  const { run, features } = plugin();
+  const section = { format: 1, id: "custom:new", name: "Angle", group: ["Mine", "L"], loops: [api.polygon([[0, 0], [30, 0], [0, 30]])] };
+  const { id } = await run("saveFrameProfile", { section });
+  assert.match(id, /^custom:(?!new)/);
+  assert.deepEqual(await run("frameProfiles", { group: ["Custom"] }), [{ id, name: "Angle", group: ["Custom"] }]);
+  await run("aluminumExtrusionGenerator", { section: id });
+  assert.equal(features.f1.params.section.name, "Angle");
+
+  const bigger = { ...section, loops: [api.polygon([[0, 0], [40, 0], [0, 40]])] };
+  assert.deepEqual(await run("saveFrameProfile", { section: bigger }), { exists: "Angle" });
+  assert.deepEqual((await run("frameProfile", { id })).loops, section.loops);
+  assert.equal((await run("saveFrameProfile", { section: bigger, replace: true })).id, id);
+  assert.deepEqual((await run("frameProfile", { id })).loops, bigger.loops);
+  assert.deepEqual(features.f1.params.section.loops, section.loops); // what's made keeps its own
+
+  await run("removeFrameProfile", { id });
+  assert.deepEqual(await run("frameProfiles", { group: ["Custom"] }), []);
+  await assert.rejects(run("frameProfile", { id }), /no profile/);
+  await assert.rejects(run("removeFrameProfile", { id: "aisc-pipe:2:Std" }), /no profile/);
+});
+
+test("a profile exported from another computer keeps its id, and one that's wrong isn't saved", async () => {
+  const { run } = plugin(), section = { format: 1, id: "custom:abc", name: "Bar", loops: [[{ circle: [0, 0, 5] }]] };
+  assert.equal((await run("saveFrameProfile", { section })).id, "custom:abc");
+  await assert.rejects(run("saveFrameProfile", { section: { ...section, id: "custom:x", name: "Bad", loops: [] } }), /outline/);
+  assert.equal((await run("frameProfiles", { group: ["Custom"] })).length, 1);
 });

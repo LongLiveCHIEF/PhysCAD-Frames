@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 // What goes in the package. A new file the plugin needs has to be added here and in .github/actions/package/action.yml.
-const FILES = ["plugin.json", "main.js", "build.js", "profiles.json", "panel.html", "panel.js", "icon.svg"];
+const FILES = ["plugin.json", "main.js", "build.js", "custom.js", "profiles.json", "panel.html", "panel.js", "icon.svg"];
 const NOTES = "dist/release-notes.md";
 const packageName = (version) => `aluminum-extrusion-generator-${version}.physcadplugin`;
 const releaseMessage = (version) => `chore(release): ${version}`;

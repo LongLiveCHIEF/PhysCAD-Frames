@@ -108,7 +108,54 @@ async function readStandards() {
   });
 }
 
+// ---- The person's own profiles: sections kept in the plugin's storage, each under its id ("custom:...").
+const CUSTOM = "custom:";
+async function customProfiles() {
+  const ids = (await physcad.storage.keys()).filter((k) => k.startsWith(CUSTOM));
+  const all = await Promise.all(ids.map((id) => physcad.storage.get(id)));
+  return all.filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
+
+physcad.commands.register({
+  id: "saveFrameProfile",
+  title: "Save Frame Profile",
+  description: "Keep a profile of your own, to be listed by frameProfiles under Custom. One with the same id or name is only replaced with replace: true; otherwise nothing is saved and { exists: its name } is returned. Frames already made don't change.",
+  params: {
+    type: "object",
+    properties: {
+      section: { type: "object", description: "The profile: { format: 1, id, name, loops, points?, material? } as frameProfile gives it. It gets a new id unless its own starts with custom:" },
+      replace: { type: "boolean", description: "Replace the one that has its id or name (default false)" },
+    },
+    required: ["section"],
+  },
+  async run({ section, replace = false }) {
+    // Listed under one group, so an imported one is found where the others are.
+    const own = checkedSection({ ...section, group: ["Custom"] }), saved = await customProfiles();
+    const same = saved.find((p) => p.id === own.id) ?? saved.find((p) => p.name === own.name);
+    if (same && !replace) return { exists: same.name };
+    const known = own.id.startsWith(CUSTOM) && own.id !== `${CUSTOM}new`;
+    const id = same?.id ?? (known ? own.id : `${CUSTOM}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
+    await physcad.storage.set(id, { ...own, id });
+    return { id, name: own.name };
+  },
+});
+physcad.commands.register({
+  id: "removeFrameProfile",
+  title: "Remove Frame Profile",
+  description: "Take one of your own profiles off the list, by its id. Frames already made keep theirs.",
+  params: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  async run({ id }) {
+    if (!(await customProfiles()).some((p) => p.id === id)) throw new Error(physcad.tx("There's no profile {0}", id));
+    await physcad.storage.remove(id);
+    return { id };
+  },
+});
+
 async function profileById(id) {
+  if (id.startsWith(CUSTOM)) {
+    const own = (await customProfiles()).find((p) => p.id === id);
+    if (own) return own;
+  }
   const found = (await standardProfiles()).find((p) => p.id === id);
   if (!found) throw new Error(physcad.tx("There's no profile {0}", id));
   return found.section();
@@ -119,9 +166,9 @@ const withSection = async (args) => (typeof args.section === "string" ? { ...arg
 physcad.commands.register({
   id: "frameProfiles",
   title: "Frame Profiles",
-  description: "List the standard tube and pipe profiles as { id, name, group: [standard, type, size] }. Give group to list only part of them: the standards are AISC, ANSI / ASTM, ISO / EN and AS/NZS, and all of them together are over 1400 profiles.",
+  description: "List the standard tube and pipe profiles, and your own under Custom, as { id, name, group: [standard, type, size] }. Give group to list only part of them: the standards are AISC, ANSI / ASTM, ISO / EN and AS/NZS, and all of them together are over 1400 profiles.",
   params: { type: "object", properties: { group: { type: "array", items: { type: "string" }, description: "Only those in this group, such as [\"AISC\", \"Pipe\"]" } } },
-  run: async ({ group = [] }) => (await standardProfiles()).filter((p) => group.every((g, i) => p.group[i] === g)).map(({ id, name, group: g }) => ({ id, name, group: g })),
+  run: async ({ group = [] }) => [...await customProfiles(), ...await standardProfiles()].filter((p) => group.every((g, i) => p.group[i] === g)).map(({ id, name, group: g }) => ({ id, name, group: g })),
 });
 physcad.commands.register({
   id: "frameProfile",

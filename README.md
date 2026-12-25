@@ -34,6 +34,22 @@ which sets the wall:
 New steel ones are given the material Steel 1018, the nearest PhysCAD has to structural steel, and PVC ones PVC. A body
 keeps the whole profile it was made from, so it doesn't change if the lists do. Everything below works the same for all profiles.
 
+## Your own profiles
+
+Open *Your own profiles* in the panel to make a profile from a sketch:
+
+1. Draw the profile at full size in a sketch, or bring a supplier's DXF drawing into one with PhysCAD.
+2. Click one of the sketch's lines, type a *Name*, choose a *Material* if you like, and press **Save from sketch**.
+
+Everything in the sketch makes the profile, except construction geometry: one closed outline, with any holes inside it. Only
+lines, arcs and circles can be used, 400 at most. If something is wrong, a message says what, such as where there's a gap. The
+profile's middle becomes its origin, and the sketch's points become reference points.
+
+Saved profiles are listed under *Standard*, **Custom**, and work like the others. They're kept on this computer. **Export** saves the
+chosen one as a file, **Export all** saves every one, and **Import** adds those in a file, to share them or move them. Saving or importing
+one with the name of a saved one asks before replacing it. A body keeps the profile it was made from, so replacing or removing a
+saved profile doesn't change it, and the document opens the same on a computer without it.
+
 ## Placing a body
 
 New bodies go in the active component.
@@ -97,6 +113,7 @@ suppliers' tables, not everything in the standard.
 - plugin.json: its name, id, permissions, panels and the "extrusion" feature.
 - build.js: the geometry. main.js: the commands, input checks and the format of a profile (`section`).
 - profiles.json: the standard tube and pipe sizes; main.js says how it's laid out. Tests: `node --test`.
+- custom.js: reads a profile of your own out of a sketch or a file.
 - panel.html / panel.js: the panel.
 - physcad-plugin.d.ts: the plugin API's types. main.js and panel.js point at it
   (`/// <reference path="./physcad-plugin.d.ts" />`), and jsconfig.json tells the editor about them,
