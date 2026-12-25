@@ -75,12 +75,14 @@ or lines, and a length taken from an edge or line is set once: edit the extrusio
 ## Trimming frames
 
 Frames placed along lines that meet overlap at the corners. **Trim frames**, the second toolbar button, opens a panel that cuts
-them to fit. Click the frames to trim, two or a whole frame at once, choose a *Joint* and press **Trim**. A joint is made
-wherever two frames in the list meet at an end, and all of them are one Undo step.
+them to fit. Click the frames to trim, two or a whole frame at once, and choose a *Joint*. The model shows the result as you go. Press **Trim**
+to keep it; close the panel without pressing it and the frames go back to how they were. A joint is made wherever two frames in the
+list meet at an end, and all of them are one Undo step. Don't save while a preview shows, or it is saved too.
 
 - **Miter** cuts both at an angle, from the inside corner to the outside one. Frames of different sizes meet corner to corner too.
 - **Butt** lets one run through, level with the far side of the other, which is cut square against its side. The one higher in the list
-  runs through: move one up with **↑**, or turn the whole list around with **Flip**.
+  runs through: move one up with **↑**, which changes only the corners it shares with the frame it passes, or turn the whole list
+  around with **Flip**.
 - **None** takes off the trims between the frames in the list, or every trim of a single one.
 - One that ends partway along another is cut against its side, whichever joint is chosen. Against a round pipe, the end is shaped to fit it.
 - For a corner that differs from the rest, trim them all, then trim just the frames at that corner again.
