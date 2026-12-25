@@ -34,7 +34,9 @@ function pointsAlong(curve) {
 function outlineOf(loop) { return loop.flatMap(pointsAlong); }
 
 // Twice the area inside: positive when it runs counter-clockwise.
-const area2 = (pts) => pts.reduce((sum, p, i) => { const q = pts[(i + 1) % pts.length]; return sum + p[0] * q[1] - q[0] * p[1]; }, 0);
+function area2(pts) {
+  return pts.reduce((sum, p, i) => { const q = pts[(i + 1) % pts.length]; return sum + p[0] * q[1] - q[0] * p[1]; }, 0);
+}
 
 function boxOf(pts) {
   const x = pts.map((p) => p[0]), y = pts.map((p) => p[1]);
