@@ -425,4 +425,4 @@ physcad.commands.register({
 
 // A command for the toolbar button: opens the panel.
 physcad.commands.register({ id: "open", title: "Aluminum Extrusion Generator", description: "Open the Aluminum Extrusion Generator panel.", run: () => physcad.ui.openPanel("panel") });
-physcad.ui.addToolbarButton({ command: "open", tip: physcad.tx("Aluminum Extrusion Generator") });
+physcad.ui.addToolbarButton({ command: "open", tip: physcad.tx("Frames: generate frame assemblies from extruded profiles") });
