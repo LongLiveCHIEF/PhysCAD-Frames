@@ -1,4 +1,4 @@
-// Aluminum Extrusion Generator: the plugin's main script. It runs in its own sandbox (a Worker: no
+// Frames: the plugin's main script. It runs in its own sandbox (a Worker: no
 // page, no internet), talking to PhysCAD through the global `physcad` (see ./physcad-plugin.d.ts).
 // The geometry itself is in build.js.
 /// <reference path="./physcad-plugin.d.ts" />
@@ -297,7 +297,7 @@ physcad.events.on("panelClosed", () => physcad.commands.run("extrusionPreview", 
 // `id`, changes one. `preview` shows a change without keeping it.
 physcad.commands.register({
   id: "aluminumExtrusionGenerator",
-  title: "Aluminum Extrusion Generator",
+  title: "Aluminum Extrusion",
   description: "Generate a T-slot or V-slot aluminum extrusion running along +Z, its reference point on the origin; or, with picks, one placed by that point on each thing picked, rigidly jointed if that is on a body. They go in the active component. New bodies are Aluminum 6061-T6.",
   params: {
     type: "object",
@@ -424,5 +424,5 @@ physcad.commands.register({
 });
 
 // A command for the toolbar button: opens the panel.
-physcad.commands.register({ id: "open", title: "Aluminum Extrusion Generator", description: "Open the Aluminum Extrusion Generator panel.", run: () => physcad.ui.openPanel("panel") });
+physcad.commands.register({ id: "open", title: "Frames", description: "Open the Frames panel.", run: () => physcad.ui.openPanel("panel") });
 physcad.ui.addToolbarButton({ command: "open", tip: physcad.tx("Frames: generate frame assemblies from extruded profiles") });

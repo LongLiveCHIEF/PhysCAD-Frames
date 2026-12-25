@@ -26,7 +26,7 @@ function changesIn(folder, version) {
 
 /** Commits the next version in a temporary worktree, leaving this folder and its branch alone. */
 function prepare(releaseAs) {
-  const folder = mkdtempSync(join(tmpdir(), "extrusion-release-"));
+  const folder = mkdtempSync(join(tmpdir(), "frames-release-"));
   try {
     run("git", "worktree", "add", "--quiet", "--detach", folder, "HEAD");
     // A shell, because npm's commands are .cmd files on Windows.
@@ -85,7 +85,7 @@ function release() {
   if (problems.length && !dryRun) fail(`Can't release ${tag}:\n- ${problems.join("\n- ")}`);
 
   // git archive takes the files as committed, with the new version in plugin.json.
-  const name = `aluminum-extrusion-generator-${version}.physcadplugin`;
+  const name = `frames-${version}.physcadplugin`;
   const file = `dist/${name}`, notes = "dist/release-notes.md";
   mkdirSync("dist", { recursive: true });
   run("git", "archive", "--format=zip", `--output=${file}`, commit, ...FILES);
