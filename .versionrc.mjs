@@ -14,7 +14,7 @@ export default {
   // Written above the newest version every time: change the changelog's introduction here.
   header: `# Changelog
 
-Changes to the Aluminum Extrusion Generator, newest version first. Versions follow
+Changes to Frames, newest version first. Versions follow
 [Semantic Versioning](https://semver.org) and commits follow
 [Conventional Commits](https://www.conventionalcommits.org), in the layout Commitizen uses.
 `,

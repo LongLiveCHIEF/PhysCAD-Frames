@@ -1,34 +1,34 @@
 # Changelog
 
-Changes to the Aluminum Extrusion Generator, newest version first. Versions follow
+Changes to Frames, newest version first. Versions follow
 [Semantic Versioning](https://semver.org) and commits follow
 [Conventional Commits](https://www.conventionalcommits.org), in the layout Commitizen uses.
 
-## [0.4.0](https://github.com/LongLiveCHIEF/extrusion-generator/compare/v0.3.0...v0.4.0) (2026-12-24)
+## [0.4.0](https://github.com/LongLiveCHIEF/PhysCAD-Frames/compare/v0.3.0...v0.4.0) (2026-12-24)
 
 ### Feat
 
-* run extrusions along picked sketch lines at their length ([0ade758](https://github.com/LongLiveCHIEF/extrusion-generator/commit/0ade758307d3392dec57b34185a533c54128c809))
+* run extrusions along picked sketch lines at their length ([0ade758](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/0ade758307d3392dec57b34185a533c54128c809))
 
 ### Fix
 
-* make start, middle and end refer to the extrusion ([9550b7a](https://github.com/LongLiveCHIEF/extrusion-generator/commit/9550b7ad9b5bf23d81602f60e23ebfc4ebd04a04))
-* turn picking on when `Picked geometry` is chosen ([c83be64](https://github.com/LongLiveCHIEF/extrusion-generator/commit/c83be64e225374620136d5107e7592e1a09e9922))
+* make start, middle and end refer to the extrusion ([9550b7a](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/9550b7ad9b5bf23d81602f60e23ebfc4ebd04a04))
+* turn picking on when `Picked geometry` is chosen ([c83be64](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/c83be64e225374620136d5107e7592e1a09e9922))
 
-## [0.3.0](https://github.com/LongLiveCHIEF/extrusion-generator/compare/v0.2.0...v0.3.0) (2026-12-24)
+## [0.3.0](https://github.com/LongLiveCHIEF/PhysCAD-Frames/compare/v0.2.0...v0.3.0) (2026-12-24)
 
 ### Feat
 
-* add channel centers as reference points ([b91a9c2](https://github.com/LongLiveCHIEF/extrusion-generator/commit/b91a9c2976e990436a0ebbdf5e68531a26c3fad7))
-* choose which origin plane to generate along ([b0c5339](https://github.com/LongLiveCHIEF/extrusion-generator/commit/b0c5339815da9d1a562c1e89de624c5959b04b80))
-* place bodies along picked sketch lines with a live preview ([4503e86](https://github.com/LongLiveCHIEF/extrusion-generator/commit/4503e864538e57ee175d04867ae12c1535270310))
+* add channel centers as reference points ([b91a9c2](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/b91a9c2976e990436a0ebbdf5e68531a26c3fad7))
+* choose which origin plane to generate along ([b0c5339](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/b0c5339815da9d1a562c1e89de624c5959b04b80))
+* place bodies along picked sketch lines with a live preview ([4503e86](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/4503e864538e57ee175d04867ae12c1535270310))
 
 ### Fix
 
-* keep the channel center points in generated sketches ([b8fd8e2](https://github.com/LongLiveCHIEF/extrusion-generator/commit/b8fd8e2cc63ebf6b20514c66f8510add4df08bc8))
-* keep the preview right when the model is edited ([9bc2b4d](https://github.com/LongLiveCHIEF/extrusion-generator/commit/9bc2b4d22a092c4b43973fd8d9693c516cc14725))
-* remove the confusing `Blank sketch` button ([de851c5](https://github.com/LongLiveCHIEF/extrusion-generator/commit/de851c577eb53f988b3aa67114a5315a2e09bf46))
-* show the preview for bodies on the origin and for sketches ([822b051](https://github.com/LongLiveCHIEF/extrusion-generator/commit/822b0513bbcd4a705e15174c0d96a1fa3b5e17d1))
+* keep the channel center points in generated sketches ([b8fd8e2](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/b8fd8e2cc63ebf6b20514c66f8510add4df08bc8))
+* keep the preview right when the model is edited ([9bc2b4d](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/9bc2b4d22a092c4b43973fd8d9693c516cc14725))
+* remove the confusing `Blank sketch` button ([de851c5](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/de851c577eb53f988b3aa67114a5315a2e09bf46))
+* show the preview for bodies on the origin and for sketches ([822b051](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/822b0513bbcd4a705e15174c0d96a1fa3b5e17d1))
 
 ## 0.2.0 (2026-12-23)
 
