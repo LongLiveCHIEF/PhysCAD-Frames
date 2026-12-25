@@ -61,7 +61,11 @@ physcad.events.on("selectionChanged", (e) => picked(e.picks));
 $("pick").addEventListener("click", () => { picking = !picking; layout(); });
 $("clear").addEventListener("click", () => { frames = []; layout(); });
 $("flip").addEventListener("click", () => { frames.reverse(); layout(); });
-$("joint").addEventListener("change", () => { layout(); physcad.storage.set("joint", $("joint").value); });
+$("joint").addEventListener("change", () => {
+  layout();
+  // The panel opens on the joint made last, never on taking trims off.
+  if ($("joint").value !== "none") physcad.storage.set("joint", $("joint").value);
+});
 $("apply").addEventListener("click", async () => {
   working = true;
   layout();
@@ -76,7 +80,7 @@ $("apply").addEventListener("click", async () => {
 });
 
 (async () => {
-  $("joint").value = (await physcad.storage.get("joint")) ?? "miter";
+  $("joint").value = (await physcad.storage.get("joint")) === "butt" ? "butt" : "miter";
   layout();
   picked((await physcad.model.selection()).selection);
 })().catch(fail);
