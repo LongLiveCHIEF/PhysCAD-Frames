@@ -17,21 +17,23 @@ function arcCircle([a, m, b]) {
 }
 
 // A curve as points along it, its last left out: the next curve starts there.
-function pointsAlong(curve) {
+function curvePoints(curve) {
   if (curve.line) return [curve.line[0]];
   const turn = 2 * Math.PI, step = Math.PI / 36;
   if (curve.circle) {
     const [x, y, r] = curve.circle;
     return Array.from({ length: 72 }, (_, i) => [x + r * Math.cos(i * step), y + r * Math.sin(i * step)]);
   }
-  const { c, r } = arcCircle(curve.arc);
+  const circle = arcCircle(curve.arc);
+  if (!circle) return [curve.arc[0]];
+  const { c, r } = circle;
   const [from, through, to] = curve.arc.map((p) => Math.atan2(p[1] - c[1], p[0] - c[0]));
   const ccw = (a) => ((a - from) % turn + turn) % turn;
   const sweep = ccw(through) < ccw(to) ? ccw(to) : ccw(to) - turn;
   const n = Math.max(2, Math.ceil(Math.abs(sweep) / step));
   return Array.from({ length: n }, (_, i) => [c[0] + r * Math.cos(from + sweep * i / n), c[1] + r * Math.sin(from + sweep * i / n)]);
 }
-function outlineOf(loop) { return loop.flatMap(pointsAlong); }
+function outlineOf(loop) { return loop.flatMap(curvePoints); }
 
 // Twice the area inside: positive when it runs counter-clockwise.
 function area2(pts) {
@@ -150,4 +152,24 @@ function extentOf(loop) {
     const [a, m, b] = c.arc, side = (p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
     return [a, b, ...tips.filter((p) => side(p) * side(m) > 0)];
   }));
+}
+
+/** A sketch's profile as a section (main.js says what one is). It gets its id when it's saved. */
+function sectionFromSketch(entities, { name, material }) {
+  const { loops, points } = profileFromSketch(entities);
+  return {
+    format: 1, id: "custom:new", name, group: ["Custom"], loops,
+    ...(points.length ? { points: points.map((at, i) => ({ at, label: `Sketch point ${i + 1}` })) } : {}),
+    ...(material ? { material } : {}),
+  };
+}
+
+/** The sections in a file that was exported: one, or a list of them. main.js checks the rest of each when it's saved. */
+function sectionsInFile(text) {
+  let sections;
+  try { sections = [JSON.parse(text)].flat(); } catch { sections = []; }
+  if (!sections.length || !sections.every((s) => s && typeof s === "object" && Array.isArray(s.loops))) throw new Error("There are no frame profiles in that file");
+  try { sections.forEach((s) => checkLoops(s.loops)); }
+  catch (e) { throw e instanceof TypeError ? new Error("A profile in that file is damaged") : e; }
+  return sections;
 }

@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 // What goes in the package. A new file the plugin needs has to be added here.
-const FILES = ["plugin.json", "main.js", "build.js", "profiles.json", "panel.html", "panel.js", "icon.svg"];
+const FILES = ["plugin.json", "main.js", "build.js", "custom.js", "profiles.json", "panel.html", "panel.js", "icon.svg"];
 
 const run = (command, ...rest) => execFileSync(command, rest, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
 const fail = (message) => { throw new Error(message); };

@@ -85,3 +85,14 @@ test("the biggest sketch allowed is read quickly", () => {
   assert.equal(profile(loop(...ring)).loops[0].length, n);
   assert.ok(performance.now() - from < 1000);
 });
+
+test("a file gives one profile or a list, and anything else is refused", () => {
+  const one = JSON.stringify(context.sectionFromSketch([circle([0, 0], 5), { kind: "point", p: [0, 5] }], { name: "Bar", material: "" }));
+  assert.equal(context.sectionsInFile(one)[0].name, "Bar");
+  assert.equal(JSON.parse(one).points[0].label, "Sketch point 1");
+  assert.ok(!("material" in JSON.parse(one)));
+  assert.equal(context.sectionsInFile(`[${one},${one}]`).length, 2);
+  for (const text of ["not JSON", "[]", "{}", "null", "[null]"]) assert.throws(() => context.sectionsInFile(text), /no frame profiles/);
+  assert.throws(() => context.sectionsInFile('[{"loops":[[{}]]}]'), /damaged/);
+  assert.throws(() => context.sectionsInFile(JSON.stringify({ loops: [[{ circle: [0, 0, 5] }], [{ circle: [5, 0, 2] }]] })), /cross or touch/);
+});

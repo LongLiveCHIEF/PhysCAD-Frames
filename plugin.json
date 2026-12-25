@@ -9,7 +9,7 @@
   "apiVersion": 1,
   "main": "main.js",
   "icon": "icon.svg",
-  "permissions": ["model.read", "model.write", "ui"],
+  "permissions": ["model.read", "model.write", "ui", "files"],
   "ui": [
     {
       "id": "panel",

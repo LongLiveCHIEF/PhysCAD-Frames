@@ -20,7 +20,10 @@
   #picked li::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 1px; background: #4f9cff; }
   #picked span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #picked button { padding: 0 8px; border: 0; background: none; box-shadow: none; }
-  pc-row select { width: 100%; min-width: 0; font: inherit; }
+  pc-row select, pc-row input { box-sizing: border-box; width: 100%; min-width: 0; font: inherit; }
+  #own { margin: 4px 0 8px; padding: 0 0 6px; border: solid color-mix(in srgb, currentColor 18%, transparent); border-width: 1px 0; }
+  #own summary { padding: 6px 12px; font-weight: 600; cursor: pointer; }
+  #own .actions { flex-wrap: wrap; }
 </style></head>
 <body>
   <pc-row label="Create as" id="outputRow"><pc-segmented id="output" value="body"><button value="sketch">Sketch</button><button value="body">Body</button></pc-segmented></pc-row>
@@ -28,6 +31,18 @@
   <pc-row label="Type" hidden><select id="group1" aria-label="Type"></select></pc-row>
   <pc-row label="Size" hidden><select id="group2" aria-label="Size"></select></pc-row>
   <pc-row label="Profile" hidden><select id="section" aria-label="Profile"></select></pc-row>
+  <details id="own">
+    <summary>Your own profiles</summary>
+    <p class="hint note" id="ownHint" aria-live="polite"></p>
+    <pc-row label="Name"><input id="ownName" maxlength="100" aria-label="Name of the new profile"></pc-row>
+    <pc-row label="Material"><select id="ownMaterial" aria-label="Material of the new profile">
+      <option value="">None</option><option value="aluminum-6061">Aluminum 6061-T6</option><option value="steel-1018">Steel 1018</option>
+      <option value="steel-4140">Steel 4140</option><option value="stainless-304">Stainless steel 304</option>
+      <option value="stainless-316">Stainless steel 316</option><option value="pvc">PVC</option>
+    </select></pc-row>
+    <div class="actions"><button id="ownReplace" hidden></button><button id="ownSave">Save from sketch</button></div>
+    <div class="actions"><button id="ownImport">Import…</button><button id="ownExport">Export…</button><button id="ownExportAll">Export all…</button><button id="ownRemove">Remove</button></div>
+  </details>
   <pc-row label="Slot" class="slotted"><pc-segmented id="profile" value="t"><button value="t">T-slot</button><button value="v">V-slot</button></pc-segmented></pc-row>
   <pc-row label="Series" class="slotted"><pc-segmented id="series" value="20"><button value="20">20</button><button value="30">30</button><button value="40">40</button></pc-segmented></pc-row>
   <pc-row label="Columns (X)" class="slotted"><pc-number id="columns" kind="number" value="1" min="1" max="4" step="1"></pc-number></pc-row>
@@ -57,6 +72,7 @@
   <p class="hint note" id="refHint"></p>
   <div class="actions"><button id="openSketch" hidden>Open sketch</button><button class="primary" id="make">Create</button></div>
   <script src="build.js"></script>
+  <script src="custom.js"></script>
   <script src="panel.js"></script>
 </body>
 </html>

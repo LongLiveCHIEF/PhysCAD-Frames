@@ -50,6 +50,77 @@ for (const select of [...LEVELS, $("section")]) {
   select.addEventListener("change", () => { showSections(); loading = useSection($("section").value).catch(fail); });
 }
 
+// ---- Your own profiles: read out of a sketch (custom.js) or a file, and kept by main.js.
+const own = $("own");
+let waiting = []; // those with the name or id of a saved one: saved only if Replace is pressed
+let removing = null; // the id Remove was pressed on once
+const ownPicked = () => (section && sections.some((s) => s.id === section.id && s.saved) ? section : null);
+const listSections = async () => { sections = (await physcad.commands.run("frameProfiles")).map((s) => ({ ...s, saved: s.id.startsWith("custom:") })); };
+
+function showOwn(message) {
+  const n = waiting.length, one = ownPicked();
+  $("ownReplace").hidden = !n;
+  $("ownReplace").textContent = n > 1 ? `Replace ${n}` : "Replace";
+  $("ownSave").disabled = !pickedSketch() || !$("ownName").value.trim();
+  $("ownExport").disabled = $("ownRemove").disabled = !one;
+  $("ownExportAll").disabled = !sections.some((s) => s.saved);
+  if (removing !== one?.id) removing = null;
+  $("ownRemove").textContent = removing ? "Really remove?" : "Remove";
+  $("ownHint").textContent = message ?? (n ? `Already saved: ${waiting.map((s) => s.name).join(", ")}. Replace ${n > 1 ? "them" : "it"}? Frames already made don't change.`
+    : pickedSketch() ? "Everything in the picked sketch makes the profile: one closed outline, with any holes inside it. Its points become reference points."
+    : "Draw the profile in a sketch, then click one of its lines. To use one you saved, choose Custom under Standard.");
+}
+async function saveOwn(list, replace) {
+  const made = [], again = [];
+  try {
+    for (const s of list) {
+      const { id, exists } = await physcad.commands.run("saveFrameProfile", { section: s, replace });
+      if (exists) again.push(s); else made.push(id);
+    }
+  } finally {
+    waiting = again;
+    if (made.length) {
+      await listSections();
+      if (section?.id === made[0]) section = null; // read it again: it was replaced
+      showSections(["Custom"], made[0]);
+      await useSection(made[0]);
+    }
+    showOwn();
+  }
+  if (made.length) await physcad.ui.toast(made.length > 1 ? `${made.length} profiles saved` : "Profile saved", "success");
+}
+const fileName = (name) => `${name.replace(/[^\p{L}\p{N}._-]+/gu, "-")}.json`;
+const ownAction = (id, work) => $(id).addEventListener("click", async () => {
+  $(id).disabled = true;
+  try { await work(); } catch (e) { await fail(e); } finally { $(id).disabled = false; showOwn(); }
+});
+ownAction("ownSave", async () => {
+  const { entities } = await physcad.commands.run("sketch.get", { sketch: pickedSketch() });
+  await saveOwn([sectionFromSketch(entities, { name: $("ownName").value.trim(), material: $("ownMaterial").value })], false);
+});
+ownAction("ownReplace", () => saveOwn(waiting, true));
+ownAction("ownImport", async () => {
+  const file = await physcad.files.open({ title: "Import frame profiles", extensions: ["json"], as: "text" });
+  if (!file) return;
+  await saveOwn(sectionsInFile(file.text), false);
+});
+ownAction("ownExport", () => physcad.files.save(fileName(ownPicked().name), JSON.stringify(ownPicked(), null, 1)));
+ownAction("ownExportAll", async () => {
+  const all = await Promise.all(sections.filter((s) => s.saved).map(({ id }) => physcad.commands.run("frameProfile", { id })));
+  await physcad.files.save("frame-profiles.json", JSON.stringify(all, null, 1));
+});
+ownAction("ownRemove", async () => {
+  const { id } = ownPicked();
+  if (removing !== id) { removing = id; return; }
+  await physcad.commands.run("removeFrameProfile", { id });
+  await listSections();
+  showSections([sections.some((s) => s.saved) ? "Custom" : EXTRUSION]);
+  await useSection($("section").value);
+});
+$("ownName").addEventListener("input", () => { waiting = []; showOwn(); });
+// While it's open, clicks in the model choose the sketch, not where to place a frame.
+own.addEventListener("toggle", () => { if (!own.open) already = pickSet(picks); waiting = []; showOwn(); });
+
 const read = () => (section ? { section, length: $("length").value, along: $("along").value, reference: reference.at } : {
   profile: $("profile").value,
   series: String($("series").value),
@@ -288,7 +359,7 @@ function addPicked() {
       already = pickSet((await physcad.model.selection()).selection ?? []);
       held = true;
     }
-    if (!onPicked() || !picking) return;
+    if (!onPicked() || !picking || own.open) return;
     if (already !== null && pickSet(picks) === already) return;
     already = null;
     const now = picks.filter((p) => (isPlace(p) || isSurface(p)) && !isDraft(p));
@@ -452,6 +523,7 @@ function layout() {
   $("planeRow").hidden = existing;
   const points = pickedPoints().length;
   $("openSketch").hidden = !(sketch && existing && !points && pickedSketch());
+  showOwn();
   make.textContent = feature ? "Update" : !sketch ? "Create" : existing ? "Insert" : "Create sketch";
   make.disabled = onPicked() ? !pickedPlaces().length : sketch && (existing ? !points : $("plane").value === "pick" && !pickedPlane());
   $("placeHint").textContent = existing
@@ -467,7 +539,9 @@ function picked(list) {
   if (list?.length && !own.length) return; // only the preview was clicked
   picks = own;
   framed = {}; // a face may have moved since
-  if (!feature) { layout(); if (!ending) addPicked(); }
+  if (feature) return showOwn();
+  layout();
+  if (!ending) addPicked();
 }
 physcad.events.on("selectionChanged", (e) => picked(e.picks));
 
@@ -529,7 +603,7 @@ $("openSketch").addEventListener("click", () => physcad.commands.run("sketch.edi
 (async () => {
   const last = feature ? feature.params : await physcad.storage.get("last");
   section = last?.section ?? null;
-  sections = await physcad.commands.run("frameProfiles").catch((e) => { fail(e); return []; });
+  await listSections().catch(fail);
   // One that isn't in the lists on this computer can still be kept.
   if (section && !sections.some((s) => s.id === section.id)) sections.push(section);
   showSections(section?.group ?? [EXTRUSION], section?.id);
