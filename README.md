@@ -72,6 +72,23 @@ An extrusion placed on a body gets a rigid joint to it, and follows that body. O
 sketch that isn't on a body's face, is fixed in space, with no joint. Neither follows later changes to a sketch's points
 or lines, and a length taken from an edge or line is set once: edit the extrusion to change it.
 
+## Trimming frames
+
+Frames placed along lines that meet overlap at the corners. **Trim frames**, the second toolbar button, opens a panel that cuts
+them to fit. Click the frames to trim, two or a whole frame at once, choose a *Joint* and press **Trim**. A joint is made
+wherever two frames in the list meet at an end, and all of them are one Undo step.
+
+- **Miter** cuts both at an angle, from the inside corner to the outside one. Frames of different sizes meet corner to corner too.
+- **Butt** lets one run through, level with the far side of the other, which is cut square against its side. The one higher in the list
+  runs through: move one up with **↑**, or turn the whole list around with **Flip**.
+- **None** takes off the trims between the frames in the list, or every trim of a single one.
+- One that ends partway along another is cut against its side, whichever joint is chosen. Against a round pipe, the end is shaped to fit it.
+- For a corner that differs from the rest, trim them all, then trim just the frames at that corner again.
+- The body's name gives its length from tip to tip once trimmed; the *Length* setting stays what it was.
+
+Trims don't follow other frames: after moving one, or changing its size, trim again. A pipe can be trimmed only where it
+was placed, not after a joint or a move, because PhysCAD doesn't tell how it is turned. Frames less than 3 degrees apart aren't joined.
+
 ## Drawing a sketch
 
 <img src="docs/panel-sketch.png" width="360" alt="The panel set to draw a sketch"> <img src="docs/sketch.png" width="360" alt="A V-slot 40x20 profile drawn as a sketch">
@@ -97,7 +114,7 @@ suppliers' tables, not everything in the standard.
 - plugin.json: its name, id, permissions, panels and the "extrusion" feature.
 - build.js: the geometry. main.js: the commands, input checks and the format of a profile (`section`).
 - profiles.json: the standard tube and pipe sizes; main.js says how it's laid out. Tests: `node --test`.
-- panel.html / panel.js: the panel.
+- panel.html / panel.js: the panel. trim.html / trim.js: the Trim frames panel.
 - physcad-plugin.d.ts: the plugin API's types. main.js and panel.js point at it
   (`/// <reference path="./physcad-plugin.d.ts" />`), and jsconfig.json tells the editor about them,
   so VS Code (or another editor that reads jsconfig.json) offers `physcad.` and its docs as you type.

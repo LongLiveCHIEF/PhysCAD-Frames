@@ -16,6 +16,12 @@
       "title": "Aluminum Extrusion Generator",
       "html": "panel.html",
       "place": "right"
+    },
+    {
+      "id": "trim",
+      "title": "Trim frames",
+      "html": "trim.html",
+      "place": "right"
     }
   ],
   "features": [
