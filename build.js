@@ -1,4 +1,4 @@
-// Builds one T-slot or V-slot extrusion (runs in PhysCAD's engine sandbox: pure, no `physcad`).
+// Builds one frame member: a T-slot or V-slot extrusion, or any other profile run along Z (runs in PhysCAD's engine sandbox: pure, no `physcad`).
 /// <reference path="./physcad-plugin.d.ts" />
 
 // Nominal dimensions per series, mm. Makers differ slightly: check yours before relying on a fit.
@@ -23,9 +23,31 @@ function pocket(size, s) {
   ];
 }
 
+// Runs a blank along Z, less its cutters, with the reference point on the body's own origin, so a joint made
+// there holds when sizes change.
+function assemble(name, blank, cutters, { length, reference = [0, 0], along = "start" }) {
+  const at = [reference[0], reference[1], { start: 0, middle: length / 2, end: length }[along]];
+  for (const s of [blank, ...cutters]) s.move = s.move.map((v, i) => v - at[i]);
+  return {
+    name: `${name}${Math.round(length * 100) / 100}`,
+    solid: cutters.length ? { op: "cut", solids: [blank, ...cutters] } : blank,
+  };
+}
+
+// A profile given as closed loops of curves, the outline first and then its holes (`section`: see main.js).
+function loopSolid(loop, h, z) {
+  const [x, y, r] = loop[0].circle ?? [];
+  return r ? { op: "cylinder", r, h, move: [x, y, z] } : { op: "extrude", profile: loop, h, move: [0, 0, z] };
+}
+function member({ section, ...params }) {
+  const [outline, ...holes] = section.loops, { length } = params;
+  // Cutters run 1 mm past both ends so no cut ends flush with a face.
+  return assemble(`${section.name} x `, loopSolid(outline, length, 0), holes.map((h) => loopSolid(h, length + 2, -1)), params);
+}
+
 function extrusion(params, api) {
   // Extrusions made before there was a choice have no profile: they're T-slot.
-  const { profile = "t", series, columns, rows, length, bore, reference = [0, 0], along = "start" } = params;
+  const { profile = "t", series, columns, rows, length, bore } = params;
   const s = SERIES[series];
   if (!s) throw new Error("Unknown series: " + series);
   const size = Number(series), W = columns * size, H = rows * size, r = s.radius;
@@ -74,14 +96,8 @@ function extrusion(params, api) {
     if (q > 0) through(api.polygon(cavity.map(([x, d]) => [cx(c) + x, cy(q) - size / 2 + d])));
   }
 
-  // The reference point is the body's own origin, so a joint made there holds when sizes change.
-  const at = [reference[0], reference[1], { start: 0, middle: length / 2, end: length }[along]];
   const blank = { op: "extrude", profile: outline, h: length, move: [0, 0, 0] };
-  for (const s of [blank, ...cutters]) s.move = s.move.map((v, i) => v - at[i]);
-  return {
-    name: `${profile === "v" ? "V-slot" : "T-slot"} extrusion ${W}x${H}x${Math.round(length * 100) / 100}`,
-    solid: cutters.length ? { op: "cut", solids: [blank, ...cutters] } : blank,
-  };
+  return assemble(`${profile === "v" ? "V-slot" : "T-slot"} extrusion ${W}x${H}x`, blank, cutters, params);
 }
 
 // poses: where to put it, as { o, x, y, z } (its origin and axes in the document); none: at the origin.
@@ -94,7 +110,7 @@ function build(params, api) {
   const poses = params.poses?.length ? params.poses : [null];
   return {
     bodies: poses.map((pose, i) => {
-      const { name, solid } = extrusion({ ...params, length: pose?.length ?? params.length, along: pose?.along ?? params.along }, api);
+      const { name, solid } = (params.section ? member : extrusion)({ ...params, length: pose?.length ?? params.length, along: pose?.along ?? params.along }, api);
       return {
         id: i ? `extrusion${i + 1}` : "extrusion",
         name: params.draft ? "Preview" : name,

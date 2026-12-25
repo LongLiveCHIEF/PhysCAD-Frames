@@ -6,30 +6,171 @@
 // Per series: the default centre bore (tap drill for M5 / M8) and the largest that leaves a sound core.
 const SERIES = { 20: { bore: 4.2, maxBore: 6 }, 30: { bore: 6.8, maxBore: 10 }, 40: { bore: 6.8, maxBore: 13 } };
 
+// ---- Profiles other than the extrusions above: a feature keeps the whole profile as its `section`, so it
+// rebuilds the same on any computer, whatever that has in its lists. A section is plain data, mm:
+//   format    1
+//   id        a stable id, unique among all profiles: "aisc-pipe:2:Std"
+//   name      what it's called: "Pipe 2 Std". The body is named after it
+//   group     where the panel lists it, up to 3 levels: [standard, type, size]
+//   loops     closed loops of curves ({ line }, { arc: [start, through, end] } or { circle }), each curve
+//             starting where the one before ends: the outline first, then any holes in it
+//   points    optional, more reference points: [{ at: [x, y], label }]
+//   material  optional, material.list's id for new bodies; without it they're given none
+const SECTION_FORMAT = 1;
+
+function checkedSection(section) {
+  const bad = (why) => new Error(physcad.tx("The profile can't be used: {0}", why));
+  const point = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
+  const meets = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-3;
+  if (!section || typeof section !== "object") throw bad(physcad.tx("it isn't a profile"));
+  if (section.format !== SECTION_FORMAT) throw bad(physcad.tx("it's in a format this version doesn't know"));
+  const { id, name, group = [], loops, points = [], material } = section;
+  const text = (t) => typeof t === "string" && t.length > 0 && t.length <= 200;
+  if (!text(id) || !text(name) || !Array.isArray(group) || group.length > 3 || !group.every(text)) throw bad(physcad.tx("its id, name or group is missing or wrong"));
+  if (material !== undefined && !text(material)) throw bad(physcad.tx("its material must be a material's id"));
+  if (!Array.isArray(points) || !points.every((p) => point(p?.at) && text(p.label))) throw bad(physcad.tx("its reference points are wrong"));
+  if (!Array.isArray(loops) || !loops.length) throw bad(physcad.tx("it has no outline"));
+  for (const loop of loops) {
+    if (!Array.isArray(loop) || !loop.length) throw bad(physcad.tx("one of its loops is empty"));
+    if (loop[0]?.circle) {
+      const { circle } = loop[0];
+      if (loop.length > 1 || !(Array.isArray(circle) && circle.length === 3 && circle.every(Number.isFinite) && circle[2] > 0)) throw bad(physcad.tx("one of its circles is wrong"));
+      continue;
+    }
+    const curves = loop.map((c) => c?.line ?? c?.arc);
+    if (!loop.every((c, i) => Array.isArray(curves[i]) && curves[i].length === (c.line ? 2 : 3) && curves[i].every(point))) throw bad(physcad.tx("one of its lines or arcs is wrong"));
+    if (!curves.every((c, i) => meets(c[c.length - 1], curves[(i + 1) % curves.length][0]))) throw bad(physcad.tx("one of its loops isn't closed"));
+  }
+  const checkedOne = { format: SECTION_FORMAT, id, name, group, loops, ...(points.length ? { points } : {}), ...(material ? { material } : {}) };
+  // A feature's settings can be 64 KB in all.
+  if (JSON.stringify(checkedOne).length > 48000) throw bad(physcad.tx("it has too many curves"));
+  return checkedOne;
+}
+
+// A box that holds the outline: its curves' ends and the whole of any circle an arc is part of.
+function sectionBox({ loops: [outline] }) {
+  const pts = outline.flatMap((c) => {
+    if (c.line) return c.line;
+    const [a, m, b] = c.arc ?? [], [x, y] = c.circle ?? arcCenter({ a, m, b }), r = c.circle?.[2] ?? Math.hypot(a[0] - x, a[1] - y);
+    return Number.isFinite(r) ? [[x - r, y - r], [x + r, y + r]] : c.arc;
+  });
+  return [0, 1].map((k) => [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))]);
+}
+
+// ---- The standard profiles, from profiles.json. Its families each have their sizes with the walls those come
+// in, in the family's unit: "1-1/2 x 1" is width x height or, for round ones, a diameter, unless `od` gives that.
+// corner: the outside corner radius in wall thicknesses, as [up to this wall, radius], the first that fits.
+const MM = { mm: 1, in: 25.4 };
+const amount = (text) => text.split("-").reduce((sum, part) => { const [n, d = 1] = part.split("/"); return sum + n / d; }, 0);
+const amounts = (size) => size.split(" x ").map(amount);
+
+function tube(w, h, wall, radius) {
+  const loop = (x, y, r) => {
+    if (!(r > 0)) return [[-x, -y], [x, -y], [x, y], [-x, y]].map((p, i, all) => ({ line: [p, all[(i + 1) % 4]] }));
+    // Counter-clockwise from the bottom side: each side, then the corner after it.
+    const k = r * (1 - Math.SQRT1_2), at = (sx, sy, dx, dy) => [sx * (x - dx), sy * (y - dy)];
+    return [
+      { line: [at(-1, -1, r, 0), at(1, -1, r, 0)] }, { arc: [at(1, -1, r, 0), at(1, -1, k, k), at(1, -1, 0, r)] },
+      { line: [at(1, -1, 0, r), at(1, 1, 0, r)] }, { arc: [at(1, 1, 0, r), at(1, 1, k, k), at(1, 1, r, 0)] },
+      { line: [at(1, 1, r, 0), at(-1, 1, r, 0)] }, { arc: [at(-1, 1, r, 0), at(-1, 1, k, k), at(-1, 1, 0, r)] },
+      { line: [at(-1, 1, 0, r), at(-1, -1, 0, r)] }, { arc: [at(-1, -1, 0, r), at(-1, -1, k, k), at(-1, -1, r, 0)] },
+    ].filter((c) => c.arc || Math.hypot(c.line[0][0] - c.line[1][0], c.line[0][1] - c.line[1][1]) > 1e-6); // thick ones have no flat left
+  };
+  const r = Math.min(radius, w / 2, h / 2);
+  return [loop(w / 2, h / 2, r), loop(w / 2 - wall, h / 2 - wall, r - wall)];
+}
+
+let standards = null; // a promise of every standard profile, as { id, name, group, section() }
+const standardProfiles = () => (standards ??= readStandards().catch((e) => { standards = null; throw e; }));
+async function readStandards() {
+  const { families } = JSON.parse(new TextDecoder().decode(await physcad.plugin.file("profiles.json")));
+  return families.flatMap(({ id: family, standard, type, unit, material, name: pattern, corner, sizes }) => {
+    const mm = (v) => Math.round(v * MM[unit] * 1e6) / 1e6;
+    // JSON puts whole-number sizes before the rest.
+    const inOrder = Object.entries(sizes).sort(([a], [b]) => amounts(a)[0] - amounts(b)[0] || (amounts(a)[1] ?? 0) - (amounts(b)[1] ?? 0));
+    return inOrder.flatMap(([size, given]) => {
+      const walls = Array.isArray(given) ? given.map((w) => [w, amount(w)]) : Object.entries(given.walls);
+      return walls.map(([label, wall]) => {
+        const about = {
+          id: `${family}:${size.replaceAll(" ", "")}:${label}`,
+          name: pattern.replace("{size}", size).replace("{wall}", label),
+          group: [standard, type, unit === "in" ? size.split(" x ").map((s) => `${s} in`).join(" x ") : `${size} mm`],
+        };
+        const section = () => {
+          const t = mm(wall), [w, h] = amounts(size);
+          const loops = corner ? tube(mm(w), mm(h), t, t * corner.find(([upTo]) => upTo === null || wall <= upTo)[1])
+            : [mm(given.od ?? w) / 2, mm(given.od ?? w) / 2 - t].map((r) => [{ circle: [0, 0, r] }]);
+          return { format: SECTION_FORMAT, ...about, material, loops };
+        };
+        return { ...about, section };
+      });
+    });
+  });
+}
+
+async function profileById(id) {
+  const found = (await standardProfiles()).find((p) => p.id === id);
+  if (!found) throw new Error(physcad.tx("There's no profile {0}", id));
+  return found.section();
+}
+// A command can be given a listed profile's id in place of the section itself.
+const withSection = async (args) => (typeof args.section === "string" ? { ...args, section: await profileById(args.section) } : args);
+
+physcad.commands.register({
+  id: "frameProfiles",
+  title: "Frame Profiles",
+  description: "List the standard tube and pipe profiles as { id, name, group: [standard, type, size] }. Give group to list only part of them: the standards are AISC, ANSI / ASTM, ISO / EN and AS/NZS, and all of them together are over 1400 profiles.",
+  params: { type: "object", properties: { group: { type: "array", items: { type: "string" }, description: "Only those in this group, such as [\"AISC\", \"Pipe\"]" } } },
+  run: async ({ group = [] }) => (await standardProfiles()).filter((p) => group.every((g, i) => p.group[i] === g)).map(({ id, name, group: g }) => ({ id, name, group: g })),
+});
+physcad.commands.register({
+  id: "frameProfile",
+  title: "Frame Profile",
+  description: "One profile by its id, with its outline and holes as curves in mm: aluminumExtrusionGenerator's section.",
+  params: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  run: ({ id }) => profileById(id),
+});
+
+function checkedPlace({ length = 100, reference = [0, 0], along = "start" }, [[x0, x1], [y0, y1]]) {
+  if (!(length > 0 && length <= 6000)) throw new Error(physcad.tx("The length must be more than 0 and at most 6000 mm"));
+  if (!(Array.isArray(reference) && reference.length === 2 && reference.every(Number.isFinite)
+    && reference[0] >= x0 - 1e-6 && reference[0] <= x1 + 1e-6 && reference[1] >= y0 - 1e-6 && reference[1] <= y1 + 1e-6)) {
+    throw new Error(physcad.tx("The reference point must be on the profile"));
+  }
+  if (!["start", "middle", "end"].includes(along)) throw new Error(physcad.tx("The reference must be at the start, middle or end of the length"));
+  return { length, reference, along };
+}
+
 function checked(args) {
+  if (args.section) {
+    const section = checkedSection(args.section), { points = [] } = section;
+    // The profile's own origin and points may be off it.
+    const box = sectionBox(section).map(([min, max], k) => [Math.min(min, 0, ...points.map((p) => p.at[k])), Math.max(max, 0, ...points.map((p) => p.at[k]))]);
+    return { section, ...checkedPlace(args, box) };
+  }
   const { profile = "t" } = args;
   if (profile !== "t" && profile !== "v") throw new Error(physcad.tx("The profile must be t (T-slot) or v (V-slot)"));
   const series = String(args.series ?? 20), s = SERIES[series];
   if (!s) throw new Error(physcad.tx("The series must be 20, 30 or 40"));
-  const { columns = 1, rows = 1, length = 100, bore = s.bore } = args;
+  const { columns = 1, rows = 1, bore = s.bore } = args;
   for (const n of [columns, rows]) {
     if (!Number.isInteger(n) || n < 1 || n > 4) throw new Error(physcad.tx("Columns and rows must be whole numbers from 1 to 4"));
   }
-  if (!(length > 0 && length <= 6000)) throw new Error(physcad.tx("The length must be more than 0 and at most 6000 mm"));
   if (!(bore >= 0 && bore <= s.maxBore)) throw new Error(physcad.tx("The bore must be from 0 to {0} mm for this series", s.maxBore));
-  const { reference = [0, 0], along = "start" } = args;
-  if (!(Array.isArray(reference) && reference.length === 2 && reference.every(Number.isFinite)
-    && Math.abs(reference[0]) <= columns * series / 2 + 1e-6 && Math.abs(reference[1]) <= rows * series / 2 + 1e-6)) {
-    throw new Error(physcad.tx("The reference point must be on the profile"));
-  }
-  if (!["start", "middle", "end"].includes(along)) throw new Error(physcad.tx("The reference must be at the start, middle or end of the length"));
-  return { profile, series, columns, rows, length, bore, reference, along };
+  const box = [columns, rows].map((n) => [-n * series / 2, n * series / 2]);
+  return { profile, series, columns, rows, bore, ...checkedPlace(args, box) };
 }
 
-// New bodies are given this material (material.list's id for Aluminum 6061-T6). Not when one is edited:
-// it may have been given another since.
+// New bodies are given this material (material.list's id for Aluminum 6061-T6), or their section's own if it has
+// one. Not when one is edited: it may have been given another since.
 const MATERIAL = "aluminum-6061";
-const setMaterial = (body) => physcad.commands.run("material.set", { bodies: [body], material: MATERIAL });
+async function setMaterial(body, { section }) {
+  if (!section) return physcad.commands.run("material.set", { bodies: [body], material: MATERIAL });
+  // A profile from elsewhere may name a material this PhysCAD doesn't have: that's no reason not to make the body.
+  const { material } = section;
+  if (material) await physcad.commands.run("material.set", { bodies: [body], material })
+    .catch(() => physcad.ui.toast(physcad.tx("The material {0} wasn't found, so none was set", material), "warning"));
+}
 
 // ---- Placing on picked geometry: each pick becomes a target { at, x, z, b?, offset?, turn?, length? }.
 // at, x and z: the place, which way x runs there and which way is out, in the document. b: the joint
@@ -170,7 +311,7 @@ async function place(params, args) {
       ids.push(id);
       const { error } = await physcad.features.get(id);
       if (error) throw new Error(error);
-      await setMaterial(id);
+      await setMaterial(id, own);
       if (!b) continue;
       const joint = {
         type: "joint", kind: "rigid", name: "Extrusion joint", flip: true, b,
@@ -274,7 +415,8 @@ async function bodyPoses(params, args) {
     return pose && { ...pose, length: own.length, along: own.along };
   });
 }
-async function showDraft(args) {
+async function showDraft(given) {
+  const args = await withSection(given);
   if (args.hide) {
     const [id = null] = await drafts();
     if (id) await physcad.features.update(id, { ...checked(args), poses: [], draft: true }, { preview: true });
@@ -298,7 +440,7 @@ physcad.events.on("panelClosed", () => physcad.commands.run("extrusionPreview", 
 physcad.commands.register({
   id: "aluminumExtrusionGenerator",
   title: "Aluminum Extrusion",
-  description: "Generate a T-slot or V-slot aluminum extrusion running along +Z, its reference point on the origin; or, with picks, one placed by that point on each thing picked, rigidly jointed if that is on a body. They go in the active component. New bodies are Aluminum 6061-T6.",
+  description: "Generate a T-slot or V-slot aluminum extrusion running along +Z, its reference point on the origin; or, with picks, one placed by that point on each thing picked, rigidly jointed if that is on a body. With section, it's a standard steel tube, pipe or PVC pipe, or a profile of your own, instead. They go in the active component. New extrusions are Aluminum 6061-T6; others get their section's material.",
   params: {
     type: "object",
     properties: {
@@ -306,6 +448,7 @@ physcad.commands.register({
       series: { type: "string", enum: ["20", "30", "40"], description: "Cell size, mm (default 20)" },
       columns: { type: "integer", minimum: 1, maximum: 4, description: "Cells along X (default 1)" },
       rows: { type: "integer", minimum: 1, maximum: 4, description: "Cells along Y (default 1)" },
+      section: { description: "Another profile instead of profile, series, columns, rows and bore: the id of one from frameProfiles, or a whole one as frameProfile gives it" },
       length: { type: "number", description: "Length, mm (default 100)" },
       bore: { type: "number", description: "Center bore diameter, mm; 0 for none (default: the series' own)" },
       reference: { type: "array", items: { type: "number" }, description: "The profile's point [x, y] that is placed, mm from its center (default [0, 0])" },
@@ -320,8 +463,8 @@ physcad.commands.register({
     },
     additionalProperties: false,
   },
-  async run(args) {
-    const params = checked(args);
+  async run(given) {
+    const args = await withSection(given), params = checked(args);
     if (args.id) {
       const { poses } = (await physcad.features.get(args.id)).params;
       if (poses) params.poses = poses; // it stays where it was placed
@@ -341,7 +484,7 @@ physcad.commands.register({
       : await physcad.features.add("extrusion", params);
     const { error } = await physcad.features.get(id);
     if (error) throw new Error(error);
-    if (!args.id) await setMaterial(id);
+    if (!args.id) await setMaterial(id, params);
     const { poses, ...last } = params;
     await physcad.storage.set("last", last);
     return { id, ...params };
@@ -388,8 +531,8 @@ physcad.commands.register({
       points: { type: "array", items: { type: "object" }, description: "With sketch: point refs {e, p} to place at" },
     },
   },
-  async run(args) {
-    const params = checked(args), { profile, series, columns, rows } = params;
+  async run(given) {
+    const args = await withSection(given), params = checked(args), { profile, series, columns, rows, section } = params;
     const { curves = [], channels = [], reference: [rx, ry] = [0, 0], plane = "XY", points = [] } = args;
     let id = args.sketch, targets = [[0, 0]];
     if (id) {
@@ -398,7 +541,7 @@ physcad.commands.register({
       targets = pointsAt(entities, points);
     } else {
       ({ id } = await physcad.commands.run("sketch.create", { plane }));
-      const name = `${profile === "v" ? "V-slot" : "T-slot"} ${columns * series}x${rows * series} sketch`;
+      const name = `${section ? section.name : `${profile === "v" ? "V-slot" : "T-slot"} ${columns * series}x${rows * series}`} sketch`;
       await physcad.commands.run("feature.rename", { id, name });
     }
     if (curves.length) {

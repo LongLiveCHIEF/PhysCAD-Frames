@@ -15,6 +15,7 @@ runs:
           plugin.json
           main.js
           build.js
+          profiles.json
           panel.html
           panel.js
           icon.svg

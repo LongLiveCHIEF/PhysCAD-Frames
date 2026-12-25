@@ -20,16 +20,24 @@
   #picked li::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 1px; background: #4f9cff; }
   #picked span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #picked button { padding: 0 8px; border: 0; background: none; box-shadow: none; }
+  pc-row select { width: 100%; min-width: 0; font: inherit; }
+  /* PhysCAD's own lists have these, but its panel styles leave them out: without them an open list is light text on white. */
+  select option { background-color: var(--panel-solid); color: var(--text); }
+  select option:disabled { color: var(--text-faint); }
 </style></head>
 <body>
   <pc-row label="Create as" id="outputRow"><pc-segmented id="output" value="body"><button value="sketch">Sketch</button><button value="body">Body</button></pc-segmented></pc-row>
-  <pc-row label="Profile"><pc-segmented id="profile" value="t"><button value="t">T-slot</button><button value="v">V-slot</button></pc-segmented></pc-row>
-  <pc-row label="Series"><pc-segmented id="series" value="20"><button value="20">20</button><button value="30">30</button><button value="40">40</button></pc-segmented></pc-row>
-  <pc-row label="Columns (X)"><pc-number id="columns" kind="number" value="1" min="1" max="4" step="1"></pc-number></pc-row>
-  <pc-row label="Rows (Y)"><pc-number id="rows" kind="number" value="1" min="1" max="4" step="1"></pc-number></pc-row>
+  <pc-row label="Standard"><select id="group0" aria-label="Standard"></select></pc-row>
+  <pc-row label="Type" hidden><select id="group1" aria-label="Type"></select></pc-row>
+  <pc-row label="Size" hidden><select id="group2" aria-label="Size"></select></pc-row>
+  <pc-row label="Profile" hidden><select id="section" aria-label="Profile"></select></pc-row>
+  <pc-row label="Slot" class="slotted"><pc-segmented id="profile" value="t"><button value="t">T-slot</button><button value="v">V-slot</button></pc-segmented></pc-row>
+  <pc-row label="Series" class="slotted"><pc-segmented id="series" value="20"><button value="20">20</button><button value="30">30</button><button value="40">40</button></pc-segmented></pc-row>
+  <pc-row label="Columns (X)" class="slotted"><pc-number id="columns" kind="number" value="1" min="1" max="4" step="1"></pc-number></pc-row>
+  <pc-row label="Rows (Y)" class="slotted"><pc-number id="rows" kind="number" value="1" min="1" max="4" step="1"></pc-number></pc-row>
   <pc-row label="Length" id="lengthRow"><pc-number id="length" kind="length" value="100" min="0.1" max="6000"></pc-number></pc-row>
   <pc-row label="Length from" id="lengthFromRow" hidden><pc-segmented id="lengthFrom" value="set"><button value="set">Set length</button><button value="picked">Picked edges</button></pc-segmented></pc-row>
-  <pc-row label="Center bore"><pc-number id="bore" kind="length" value="4.2" min="0" max="13" step="0.1"></pc-number></pc-row>
+  <pc-row label="Center bore" class="slotted"><pc-number id="bore" kind="length" value="4.2" min="0" max="13" step="0.1"></pc-number></pc-row>
   <div id="bodyOptions">
     <pc-row label="Place on" id="onRow"><pc-segmented id="on" value="origin"><button value="origin">Origin</button><button value="picked">Picked geometry</button></pc-segmented></pc-row>
     <pc-row label="Generate along" id="bodyPlaneRow"><pc-segmented id="bodyPlane" value="XY"><button value="XY">XY</button><button value="XZ">XZ</button><button value="YZ">YZ</button></pc-segmented></pc-row>
