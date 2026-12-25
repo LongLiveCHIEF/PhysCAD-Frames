@@ -21,6 +21,9 @@
   #picked span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #picked button { padding: 0 8px; border: 0; background: none; box-shadow: none; }
   pc-row select { width: 100%; min-width: 0; font: inherit; }
+  /* PhysCAD's own lists have these, but its panel styles leave them out: without them an open list is light text on white. */
+  select option { background-color: var(--panel-solid); color: var(--text); }
+  select option:disabled { color: var(--text-faint); }
 </style></head>
 <body>
   <pc-row label="Create as" id="outputRow"><pc-segmented id="output" value="body"><button value="sketch">Sketch</button><button value="body">Body</button></pc-segmented></pc-row>
