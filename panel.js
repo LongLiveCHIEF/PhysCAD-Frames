@@ -13,7 +13,44 @@ let candidates = [];
 let picks = []; // what is selected in PhysCAD now
 
 const show = (params) => { for (const f of FIELDS) if (params?.[f] != null) $(f).value = params[f]; };
-const read = () => ({
+// ---- Which profile: the T-slot and V-slot extrusions, which have choices of their own, or a section (main.js
+// says what one is) picked from the lists: a standard, a type and a size, then one profile of that size.
+const EXTRUSION = "Aluminum extrusion";
+const LEVELS = [0, 1, 2].map((i) => $(`group${i}`));
+let sections = []; // every profile that can be picked, as { id, name, group }
+let section = null; // the one in use, whole; null: an extrusion
+let loading = Promise.resolve();
+
+function fill(select, values, chosen) {
+  select.replaceChildren(...values.map(([value, text]) => new Option(text, value)));
+  if (values.some(([value]) => value === chosen)) select.value = chosen;
+  select.closest("pc-row").hidden = !values.length;
+}
+/** Fills the lists to match a profile, or what is chosen in them (from the top down to the one just changed). */
+function showSections(group = LEVELS.map((s) => s.value), id = $("section").value) {
+  let within = sections;
+  LEVELS.forEach((select, i) => {
+    const names = [...new Set(within.map((s) => s.group[i]).filter(Boolean))];
+    if (!i) names.unshift(EXTRUSION);
+    fill(select, names.map((n) => [n, n]), group[i]);
+    within = within.filter((s) => s.group[i] === (select.value || undefined));
+  });
+  fill($("section"), within.map((s) => [s.id, s.name]), id);
+}
+async function useSection(id) {
+  if (!id) section = null;
+  else if (section?.id !== id) {
+    const found = await physcad.commands.run("frameProfile", { id });
+    if ($("section").value !== id) return; // another was picked meanwhile
+    section = found;
+  }
+  await changed();
+}
+for (const select of [...LEVELS, $("section")]) {
+  select.addEventListener("change", () => { showSections(); loading = useSection($("section").value).catch(fail); });
+}
+
+const read = () => (section ? { section, length: $("length").value, along: $("along").value, reference: reference.at } : {
   profile: $("profile").value,
   series: String($("series").value),
   columns: Math.round($("columns").value),
@@ -34,9 +71,30 @@ const curveApi = {
   polygon: (p) => p.map((a, i) => ({ line: [a, p[(i + 1) % p.length]] })),
 };
 function profileLoops() {
+  if (section) return section.loops;
   const { solid } = build({ ...read(), length: 1, reference: [0, 0], along: "start" }, curveApi).bodies[0];
   return (solid.op === "cut" ? solid.solids : [solid]).map((s) =>
     s.op === "cylinder" ? [{ circle: [s.move[0], s.move[1], s.r] }] : s.profile);
+}
+// An arc as points along it, its end left out: the next curve starts there. They include its furthest points each way.
+function arcPoints([a, m, b]) {
+  const [mx, my, bx, by] = [m[0] - a[0], m[1] - a[1], b[0] - a[0], b[1] - a[1]];
+  const d = 2 * (mx * by - my * bx), mm = mx * mx + my * my, bb = bx * bx + by * by;
+  if (Math.abs(d) < 1e-9) return [a];
+  const x = (by * mm - my * bb) / d, y = (mx * bb - bx * mm) / d, r = Math.hypot(x, y), full = 2 * Math.PI;
+  const angle = (p) => Math.atan2(p[1] - a[1] - y, p[0] - a[0] - x), from = angle(a);
+  const ccw = (p) => ((angle(p) - from) % full + full) % full;
+  const sweep = ccw(m) < ccw(b) ? ccw(b) : ccw(b) - full, end = from + sweep, steps = Math.ceil(Math.abs(sweep) / 0.1);
+  const angles = Array.from({ length: steps - 1 }, (_, i) => from + sweep * (i + 1) / steps);
+  for (let k = Math.ceil(Math.min(from, end) / (full / 4)); k * full / 4 < Math.max(from, end); k++) angles.push(k * full / 4);
+  angles.sort((p, q) => (p - q) * Math.sign(sweep));
+  return [a, ...angles.map((t) => [a[0] + x + r * Math.cos(t), a[1] + y + r * Math.sin(t)])];
+}
+const pointsAlong = (loop) => loop.flatMap((c) => c.line ? [c.line[0]] : arcPoints(c.arc));
+// The box a loop just fits in: [[least x, greatest x], [least y, greatest y]].
+function boxAround(loop) {
+  const [x, y, r] = loop[0].circle ?? [], pts = r ? [[x - r, y - r], [x + r, y + r]] : pointsAlong(loop);
+  return [0, 1].map((k) => [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))]);
 }
 const middle = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 function referencePoints(loops) {
@@ -45,13 +103,22 @@ function referencePoints(loops) {
     const key = at.map((v) => Math.round(v * 1e4)).join();
     if (!found.has(key)) found.set(key, { at, label });
   };
-  add([0, 0], "Center");
+  const box = boxAround(loops[0]), [[x0, x1], [y0, y1]] = box;
+  add(box.map(([min, max]) => (min + max) / 2), "Center");
+  if (section) {
+    for (const { at, label } of section.points ?? []) add(at, label);
+    add([0, 0], "Origin");
+    // Rounded corners and round profiles have no point of their own at these.
+    for (const x of [x0, x1]) add([x, (y0 + y1) / 2], "Side");
+    for (const y of [y0, y1]) add([(x0 + x1) / 2, y], "Side");
+    for (const x of [x0, x1]) for (const y of [y0, y1]) add([x, y], "Outer corner");
+  }
   for (const [first] of loops) if (first.circle) add(first.circle.slice(0, 2), "Hole center");
   // The middle of each channel's opening, level with the outer face: in the gap, so not on the outline.
-  const { columns, rows, series } = read(), W = columns * series, H = rows * series;
+  const { columns = 0, rows = 0, series } = read(), W = columns * series, H = rows * series;
   for (let c = 0; c < columns; c++) for (const y of [-H / 2, H / 2]) add([(c + 0.5) * series - W / 2, y], "Channel center");
   for (let r = 0; r < rows; r++) for (const x of [-W / 2, W / 2]) add([x, (r + 0.5) * series - H / 2], "Channel center");
-  for (const loop of loops.slice(1)) {
+  if (!section) for (const loop of loops.slice(1)) {
     if (loop[0].line) add([0, 1].map((k) => loop.reduce((sum, c) => sum + c.line[0][k], 0) / loop.length), "Cavity center");
   }
   for (const c of loops.flat()) for (const at of c.line ?? (c.arc ? [c.arc[0], c.arc[2]] : [])) add(at, "Corner");
@@ -68,15 +135,17 @@ const samePoint = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-3;
 const dot = (at, r, cls) => `<circle class="${cls}" cx="${at[0]}" cy="${-at[1]}" r="${r}"/>`;
 let near = null, unit = 1; // unit: mm per pixel
 let zoom = 1, view = [0, 0], shown = ""; // view: the SVG point in the middle
+let middleOf = [0, 0]; // the profile's own middle, in the SVG
 function draw() {
-  const { columns, rows, series } = read(), W = columns * series, H = rows * series;
-  const loops = profileLoops();
+  const loops = profileLoops(), [[x0, x1], [y0, y1]] = boxAround(loops[0]), W = x1 - x0, H = y1 - y0;
+  middleOf = [(x0 + x1) / 2, -(y0 + y1) / 2];
   candidates = referencePoints(loops);
   reference = candidates.find((c) => samePoint(c.at, reference.at) && (c.label === reference.label || !reference.label)) ?? candidates[0];
   near = null;
   const box = svg.getBoundingClientRect();
   if (!box.width) return;
-  if (shown !== `${W}x${H}`) { shown = `${W}x${H}`; zoom = 1; view = [0, 0]; }
+  const size = `${W}x${H} ${middleOf}`;
+  if (shown !== size) { shown = size; zoom = 1; view = middleOf; }
   unit = Math.max(W / (box.width - 16), H / (box.height - 16)) / zoom;
   const w = box.width * unit, h = box.height * unit;
   svg.setAttribute("viewBox", `${view[0] - w / 2} ${view[1] - h / 2} ${w} ${h}`);
@@ -85,8 +154,7 @@ function draw() {
       const [x, y, r] = first.circle;
       return `M${x - r} ${-y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
     }
-    const pts = [first, ...rest].flatMap((c) => c.line ? [c.line[0]] : [c.arc[0], c.arc[1]]);
-    return "M" + pts.map(([x, y]) => `${x} ${-y}`).join("L") + "Z";
+    return "M" + pointsAlong([first, ...rest]).map(([x, y]) => `${x} ${-y}`).join("L") + "Z";
   }).join("");
   svg.innerHTML = `<path class="profile" fill-rule="evenodd" d="${d}"/>`
     + candidates.map((c) => dot(c.at, 1.8 * unit, "dot")).join("") + `<g id="marks"></g>`;
@@ -113,7 +181,7 @@ svg.addEventListener("wheel", (e) => {
   const p = under(e), before = zoom;
   zoom = Math.min(Math.max(zoom * Math.exp(-e.deltaY / 400), 1), 16);
   // What's under the pointer stays there; all the way out, the profile is centered again.
-  view = zoom === 1 ? [0, 0] : [p.x + (view[0] - p.x) * before / zoom, p.y + (view[1] - p.y) * before / zoom];
+  view = zoom === 1 ? middleOf : [p.x + (view[0] - p.x) * before / zoom, p.y + (view[1] - p.y) * before / zoom];
   draw();
 }, { passive: false });
 svg.addEventListener("pointerleave", () => { near = null; marks(); });
@@ -365,6 +433,7 @@ function bodyHint() {
 }
 
 function layout() {
+  for (const row of document.querySelectorAll(".slotted")) row.hidden = !!section;
   const sketch = sketching(), existing = $("target").value === "existing";
   $("outputRow").hidden = !!feature;
   // With every length taken from what's picked, there's none to set; lying along it, no end to choose either.
@@ -443,6 +512,7 @@ for (const f of CHOICES) {
 }
 make.addEventListener("click", () => busy(async () => {
   await adding;
+  await loading;
   if (sketching()) return insert();
   if (onPicked() && (await physcad.document.current()).id !== home) { addPicked(); throw new Error("The geometry was picked in another document: pick it again"); }
   // The draft goes first, in a step of its own: undoing the extrusions mustn't bring it back.
@@ -457,12 +527,18 @@ make.addEventListener("click", () => busy(async () => {
 $("openSketch").addEventListener("click", () => physcad.commands.run("sketch.edit", { id: pickedSketch() }).catch(fail));
 
 (async () => {
+  const last = feature ? feature.params : await physcad.storage.get("last");
+  section = last?.section ?? null;
+  sections = await physcad.commands.run("frameProfiles").catch((e) => { fail(e); return []; });
+  // One that isn't in the lists on this computer can still be kept.
+  if (section && !sections.some((s) => s.id === section.id)) sections.push(section);
+  showSections(section?.group ?? [EXTRUSION], section?.id);
   if (feature) {
     show(feature.params);
     if (feature.params.reference) reference = { at: feature.params.reference };
   }
   else {
-    show({ ...(await physcad.storage.get("last")), along: "start" }); // the reference point starts afresh
+    show({ ...last, along: "start" }); // the reference point starts afresh
     for (const f of CHOICES) $(f).value = (await physcad.storage.get(f)) ?? $(f).value;
     picks = (await physcad.model.selection()).selection ?? [];
   }

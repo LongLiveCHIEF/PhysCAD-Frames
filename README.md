@@ -1,9 +1,9 @@
 # Aluminum Extrusion Generator
 
 A PhysCAD plugin that makes T-slot or V-slot aluminum extrusions: 20, 30 or 40 mm series, 1 to 4 cells each way,
-any length up to 6000 mm, with an optional center bore. Each one is a single timeline feature;
-double-click its tile to edit it. New bodies are given the material Aluminum 6061-T6; editing one keeps
-whatever material it has by then.
+any length up to 6000 mm, with an optional center bore. It also makes [standard steel tube and pipe and PVC pipe](#tube-and-pipe).
+Each one is a single timeline feature; double-click its tile to edit it. New extrusions are given the material
+Aluminum 6061-T6; editing one keeps whatever material it has by then.
 
 ![Two extrusions jointed to a plate: one standing on its corner, one lying flat along its edge](docs/jointed-extrusions.png)
 
@@ -18,6 +18,21 @@ when nothing is picked to place on or the panel is closed.
 - A body on a curved face can't be previewed, but Create works there.
 - The preview is a body called *Preview* in the document: don't save while it shows, or it is saved too (opening the
   panel again removes it).
+
+## Tube and pipe
+
+*Standard* chooses between the aluminum extrusions and the standard profiles. Pick a *Type*, a *Size* and then the *Profile*,
+which sets the wall:
+
+| Standard | Types |
+| --- | --- |
+| AISC | Square, rectangular and round HSS, and steel pipe (Std, x-Strong, xx-Strong) |
+| ANSI / ASTM | Square and rectangular mechanical tube (A513), PVC pipe (D1785, schedule 40 and 80) |
+| ISO / EN | Square, rectangular and round hollow sections (EN 10219), PVC pipe (ISO 1452) |
+| AS/NZS | Square, rectangular and round hollow sections (AS/NZS 1163) |
+
+New steel ones are given the material Steel 1018, the nearest PhysCAD has to structural steel, and PVC ones PVC. A body
+keeps the whole profile it was made from, so it doesn't change if the lists do. Everything below works the same for all profiles.
 
 ## Placing a body
 
@@ -72,10 +87,17 @@ Slot dimensions are nominal (the `SERIES` table in build.js). Makers differ slig
 against your supplier's drawing before relying on a fit. The V-slot opening is only a scaled guess for
 the 30 and 40 series; many "4040 V-slot" parts are really the 20 series with 2 columns and 2 rows.
 
+Tube and pipe are drawn at their nominal size and wall (PVC pipe to ASTM D1785 at its least wall), with these outside corner
+radii in wall thicknesses: AISC and A513, 2; EN 10219, 2 up to 6 mm, 2.5 up to 10 mm and 3 above; AS/NZS 1163, 2 up to 3 mm and 2.5 above.
+Mills vary, and A513 gives no figure, so its corners are a guess. AISC sizes are from the AISC shapes database; the others are common sizes from
+suppliers' tables, not everything in the standard.
+
 ## Development
 
 - plugin.json: its name, id, permissions, panels and the "extrusion" feature.
-- build.js: the geometry. main.js: the commands and input checks. panel.html / panel.js: the panel.
+- build.js: the geometry. main.js: the commands, input checks and the format of a profile (`section`).
+- profiles.json: the standard tube and pipe sizes; main.js says how it's laid out. Tests: `node --test`.
+- panel.html / panel.js: the panel.
 - physcad-plugin.d.ts: the plugin API's types. main.js and panel.js point at it
   (`/// <reference path="./physcad-plugin.d.ts" />`), and jsconfig.json tells the editor about them,
   so VS Code (or another editor that reads jsconfig.json) offers `physcad.` and its docs as you type.
