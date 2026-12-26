@@ -20,6 +20,7 @@ beforeEach(() => {
   commands = {}; features = new Map(); bodies = new Map(); groups = new Map(); folders = []; next = 1;
   components = [{ id: "root", parent: null }, { id: "c0", parent: "root" }];
   load("main.js", {
+    setInterval: () => 1, clearInterval() {},
     physcad: {
       tx: (text, ...args) => text.replace(/\{(\d+)\}/g, (_, i) => args[i]),
       commands: { register: (def) => { commands[def.id] = def; }, run: async (id, args) => plain(answers[id](plain(args)) ?? null) },
@@ -29,7 +30,7 @@ beforeEach(() => {
         get: async (id) => ({ ...features.get(id), error: null }),
         list: async () => [...features.values()],
       },
-      storage: { set: async () => {} }, events: { on() {} }, ui: { addToolbarButton() {} },
+      document: { current: async () => ({ id: "d1" }) }, storage: { set: async () => {} }, events: { on() {} }, ui: { addToolbarButton() {} },
     },
   });
 });

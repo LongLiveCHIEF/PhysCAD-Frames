@@ -13,10 +13,12 @@ function start() {
     extrusionPreview: () => {},
   };
   load("main.js", {
+    setInterval: () => 1, clearInterval() {},
     physcad: {
       tx: (text) => text,
       commands: { register: (def) => { commands[def.id] = def; }, run: async (id, args) => plain((await (answers[id] ?? commands[id].run)(args)) ?? null) },
       model: { document: async () => plain({ activeSketch: doc.activeSketch ?? null, timeline: doc.features }) },
+      document: { current: async () => ({ id: "d1" }) },
       storage: { get: async (key) => stored[key], set: async (key, value) => { stored[key] = value; } },
       events: { on: (name, fn) => { (events[name] ??= []).push(fn); } }, ui: { addToolbarButton() {} },
     },

@@ -344,6 +344,11 @@ async function place(params, args) {
 // it's no longer wanted. (PhysCAD can only preview changes to a feature that is in the document.)
 const drafts = async () => (await physcad.features.list()).filter((f) => f.params.draft).map((f) => f.id);
 const wholeDocument = async () => JSON.stringify(await physcad.commands.run("document.getJson", {}));
+// What there is besides drafts: undoing a draft mustn't take any of it along.
+const others = (whole) => {
+  const { features, components } = JSON.parse(JSON.parse(whole).json);
+  return JSON.stringify([features.filter((f) => !f.params?.draft), components]);
+};
 let tool = null; // PhysCAD's tool in use
 physcad.events.on("toolChanged", (e) => { tool = e.tool; });
 async function endDraft() {
@@ -357,14 +362,34 @@ async function endDraft() {
   while (steps < 200) {
     const { canUndo } = await physcad.commands.run("edit.undo", {}).catch(() => ({ canUndo: false }));
     steps++;
-    if (!(await drafts()).length) return;
-    if (!canUndo || (await wholeDocument()) !== before) break;
+    const now = await wholeDocument();
+    if (!(await drafts()).length && others(now) === others(before)) return;
+    if (!canUndo || now !== before) break;
   }
   // Something else was done since, or it was left from before: put all that back, and delete it instead.
   while (steps--) await physcad.commands.run("edit.redo", {}).catch(() => {});
   for (const id of await drafts()) await physcad.commands.run("timeline.delete", { id });
 }
-let drafting = Promise.resolve(); // one at a time: the panel may close while one is being shown
+// One at a time: the panel may close while a draft is being shown, and one added while Create runs would be part of its Undo step.
+let drafting = Promise.resolve();
+const inTurn = (fn) => (drafting = drafting.catch(() => {}).then(fn));
+
+// Takes away a draft that's still there without the panel. Closing it does that at once, but not when the plugin was
+// stopped or loaded again, or another document is in front: then it's done once that one is back.
+let panelOpen = false, tidying = null, busy = false;
+const drafted = new Set(); // the documents that may have a draft
+async function tidy() {
+  if (panelOpen || !drafted.size) { clearInterval(tidying); tidying = null; return; }
+  tidying ??= setInterval(tidy, 1000);
+  if (busy) return;
+  busy = true;
+  try {
+    const { id: doc } = await physcad.document.current();
+    if (drafted.has(doc)) await physcad.commands.run("extrusionPreview", { closed: true }, { docId: doc });
+  } catch { /* no document is open, or another came in front: tried again */ }
+  finally { busy = false; }
+}
+physcad.events.on("panelOpened", ({ panel }) => { if (panel === "panel") panelOpen = true; });
 physcad.commands.register({
   id: "extrusionPreview",
   title: "Aluminum Extrusion Preview",
@@ -377,9 +402,18 @@ physcad.commands.register({
       sketch: { type: "string" },
       points: { type: "array", items: { type: "object" } },
       hide: { type: "boolean", description: "Show nothing for now, without the undo that taking it away takes" },
+      closed: { type: "boolean", description: "Take it away, unless the panel is open" },
     },
   },
-  run: (args) => (drafting = drafting.catch(() => {}).then(() => showDraft(args))),
+  run: (args) => inTurn(async () => {
+    if (args.closed && panelOpen) return { id: null, missing: 0 };
+    const doc = (await physcad.document.current()).id;
+    drafted.add(doc); // before it's shown, in case that fails halfway
+    const shown = await showDraft(args);
+    if (!shown.id && !(await drafts()).length) drafted.delete(doc);
+    else if (!panelOpen) tidy(); // it closed meanwhile
+    return shown;
+  }),
 });
 // The axes a new sketch gets on a face or construction plane: only PhysCAD knows, so one is made and undone.
 // It's a command of its own because a change made after an undo in one command joins the person's last step.
@@ -388,7 +422,7 @@ physcad.commands.register({
   title: "Aluminum Extrusion Sketch Axes",
   description: "Used by the panel: a new sketch's origin, xDir and normal on a plane, or null.",
   params: { type: "object", properties: { plane: { description: "As for extrusionSketch" } } },
-  run: ({ plane }) => (drafting = drafting.catch(() => {}).then(() => sketchFrame(plane))),
+  run: ({ plane }) => inTurn(() => sketchFrame(plane)),
 });
 async function sketchFrame(plane) {
   if (PLANES[plane]) return { origin: [0, 0, 0], xDir: PLANES[plane][0], normal: PLANES[plane][1] };
@@ -511,9 +545,15 @@ physcad.commands.register({
 
 physcad.events.on("panelClosed", ({ panel }) => {
   if (panel !== "panel") return;
-  physcad.commands.run("extrusionPreview", {}).catch(() => {});
+  panelOpen = false;
+  tidy();
   physcad.commands.run("pickLines", { on: false }).catch(() => {});
 });
+// The plugin was stopped, or loaded again, with a draft showing.
+(async () => {
+  drafted.add((await physcad.document.current()).id);
+  tidy();
+})().catch(() => {});
 
 // Adds an extrusion at the origin along +Z, or one jointed to each thing picked (`picks`) or, given
 // `id`, changes one. `preview` shows a change without keeping it.
@@ -545,7 +585,7 @@ physcad.commands.register({
     },
     additionalProperties: false,
   },
-  async run(given) {
+  run: (given) => inTurn(async () => {
     const args = await withSection(given), params = checked(args);
     if (args.id) {
       const { poses } = (await physcad.features.get(args.id)).params;
@@ -571,7 +611,7 @@ physcad.commands.register({
     const { poses, ...last } = params;
     await physcad.storage.set("last", last);
     return { id, ...(args.id ? {} : await groupNew([id], args)), ...params };
-  },
+  }),
 });
 // Groups frames just made: { group: its id }, or null for a new group of only one, which can't be.
 async function groupNew(ids, { group, groupName }) {
@@ -620,7 +660,7 @@ physcad.commands.register({
       points: { type: "array", items: { type: "object" }, description: "With sketch: point refs {e, p} to place at" },
     },
   },
-  async run(given) {
+  run: (given) => inTurn(async () => {
     const args = await withSection(given), params = checked(args), { profile, series, columns, rows, section } = params;
     const { curves = [], channels = [], reference: [rx, ry] = [0, 0], plane = "XY", points = [] } = args;
     let id = args.sketch, targets = [[0, 0]];
@@ -652,7 +692,7 @@ physcad.commands.register({
     }
     await physcad.storage.set("last", params);
     return { sketch: id, profiles: curves.length ? targets.length : 0 };
-  },
+  }),
 });
 
 // ---- Frame groups. Each is one of PhysCAD's Rigid Groups, tagged as made here, so it has a row in the browser's Other

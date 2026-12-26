@@ -4,10 +4,11 @@ import { load, plain } from "./load.mjs";
 
 // A stand-in for PhysCAD, with only what these tests reach: features, storage and the commands in `answers`.
 let commands, features, ran, stored, answers, buildError;
-beforeEach(() => {
+beforeEach(async () => {
   commands = {}; features = new Map(); ran = []; stored = {}; buildError = null;
   answers = { "timeline.delete": ({ id }) => { features.delete(id); } };
   load("main.js", {
+    setInterval: () => 1, clearInterval() {},
     physcad: {
       tx: (text, ...args) => text.replace(/\{(\d+)\}/g, (_, i) => args[i]),
       commands: {
@@ -20,11 +21,14 @@ beforeEach(() => {
         get: async (id) => ({ ...features.get(id), error: buildError }),
         list: async () => [...features.values()],
       },
+      document: { current: async () => ({ id: "d1" }) },
       storage: { set: async (key, value) => { stored[key] = plain(value); } },
       events: { on() {} },
       ui: { addToolbarButton() {}, openPanel() {} },
     },
   });
+  await new Promise((done) => setTimeout(done)); // what it does as it starts
+  ran = [];
 });
 const generate = async (args) => plain(await commands.aluminumExtrusionGenerator.run(args));
 
