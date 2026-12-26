@@ -1,0 +1,43 @@
+name: Feature request
+description: Suggest a new profile, option or improvement for the Frames plugin
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement to Frames. Please check the [existing issues](https://github.com/LongLiveCHIEF/PhysCAD-Frames/issues?q=is%3Aissue) first, in case it's already been asked for.
+  - type: dropdown
+    id: area
+    attributes:
+      label: What is it about?
+      options:
+        - Profiles and sizes
+        - Placing bodies
+        - Drawing sketches
+        - Panel or preview
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe what you're building or the task, and what makes it hard or impossible today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like Frames to do?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Current workaround
+      description: How you manage without it now, if you do.
+  - type: textarea
+    id: references
+    attributes:
+      label: References
+      description: For a new profile or size, link the standard or a supplier's drawing with its dimensions. Sketches and screenshots help too.

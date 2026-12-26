@@ -1,0 +1,65 @@
+name: Bug report
+description: Something in the Frames plugin is broken or gives the wrong result
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem with Frames. Please check the [open issues](https://github.com/LongLiveCHIEF/PhysCAD-Frames/issues) first, in case it's already known.
+
+        This is for the Frames plugin only. If the problem also happens in PhysCAD without Frames, please report it to PhysCAD instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Say what went wrong and what you expected instead. Include the full text of any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start from a new document if you can.
+      placeholder: |
+        1. Open the Frames panel
+        2. Set …
+        3. Click Create
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Panel settings
+      description: The profile and placement you used. A screenshot of the whole panel works too.
+      placeholder: |
+        Create as (body or sketch):
+        Standard, and its type, size and profile (or slot, series, columns, rows and center bore):
+        Length:
+        Place on (origin or picked geometry), and what was picked:
+        Direction, turn and reference point:
+  - type: input
+    id: frames-version
+    attributes:
+      label: Frames version
+      description: The release you installed.
+      placeholder: 0.5.0
+    validations:
+      required: true
+  - type: input
+    id: physcad-version
+    attributes:
+      label: PhysCAD version
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Screenshots and files
+      description: Drag in screenshots, or a .physcad file that shows the problem (zip it first). Issues are public, so don't attach a design you want to keep private.
