@@ -50,6 +50,10 @@ extrusion: editing one keeps where it is.
 
 - Pick a face (its center), an edge, a hole's rim (its center), a line, arc or circle of a sketch, a sketch point or an
   origin plane. Splines and other sketch curves can't be used.
+- The sketch doesn't have to be open: click any line, arc or circle of a sketch that shows, except construction lines. When one of
+  them belongs to a closed shape, the panel sets PhysCAD's selection filter to lines while you pick, as a click would take
+  the whole shape otherwise. Faces and origin planes can't be clicked then: hide the sketch, or set the filter to all yourself. The filter
+  goes back to all when you turn **+** off, start a PhysCAD tool, open a sketch or close the panel.
 - Picking a line of a sketch runs the extrusion along it, at the line's length: *Direction* changes to **Flat**, *Turn* to 0° and
   *Length from* to **Picked edges**. Change any of them to place it differently. Your own choices come back once no line is in the list.
 - To run an extrusion along a body's edge, choose *Direction* **Flat** and *Length from* **Picked edges**: it then

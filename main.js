@@ -433,7 +433,80 @@ async function showDraft(given) {
   else id = await physcad.features.add("extrusion", draft);
   return { id, missing: all.length - poses.length };
 }
-physcad.events.on("panelClosed", ({ panel }) => { if (panel === "panel") physcad.commands.run("extrusionPreview", {}).catch(() => {}); });
+
+// ---- Picking any line of a sketch that isn't open. With PhysCAD's usual selection filter, a click on a line of a closed
+// shape takes the shape, and one on a circle its disc. Its Lines filter takes every line, but no faces. So the filter is
+// set to lines for the panel only while a sketch shows that needs it, and put back after.
+
+// Whether a sketch has lines, arcs or circles that the usual filter won't pick: those of a chain with no loose end.
+function hasClosed(entities) {
+  const drawn = entities.filter((e) => !e.construction);
+  if (drawn.some((e) => e.kind === "circle")) return true;
+  const left = new Set(drawn.filter((e) => e.a && e.b));
+  const touch = (p, q) => Math.abs(p[0] - q[0]) < 1e-5 && Math.abs(p[1] - q[1]) < 1e-5;
+  const curves = [...left];
+  while (left.size) {
+    const chain = [left.values().next().value];
+    left.delete(chain[0]);
+    let loose = false;
+    for (const e of chain) for (const end of [e.a, e.b]) {
+      const others = curves.filter((o) => o !== e && (touch(end, o.a) || touch(end, o.b)));
+      if (!others.length && !touch(e.a, e.b)) loose = true;
+      for (const o of others) if (left.delete(o)) chain.push(o);
+    }
+    if (!loose) return true;
+  }
+  return false;
+}
+// Whether such a sketch shows. PhysCAD hides a sketch once a feature is made from it, unless told to show it.
+function closedShows({ features, components, bodyProps = {}, activeSketch }) {
+  if (activeSketch) return false; // an open sketch has picking of its own
+  const shown = (id) => { const c = components.find((x) => x.id === id); return !c || (c.visible !== false && (!c.parent || shown(c.parent))); };
+  const used = (id) => features.some((f) => !["sketch", "joint", "plane", "plugin"].includes(f.type) && JSON.stringify(f).includes(`"sketch":"${id}"`));
+  return features.some((f) => f.type === "sketch" && !f.suppressed && shown(f.component)
+    && (bodyProps[f.id]?.visible ?? !used(f.id)) && hasClosed(f.entities ?? []));
+}
+
+let linesOnly = false, filtering = Promise.resolve(); // whether the filter was set here; one at a time
+async function filterLines(on) {
+  if (on) {
+    const { activeSketch, timeline } = await physcad.model.document();
+    // The whole document can be big, so it's read only if there's a sketch.
+    on = !activeSketch && timeline.some((f) => f.type === "sketch")
+      && closedShows(JSON.parse((await physcad.commands.run("document.getJson", {})).json));
+  }
+  // A plugin can't read the filter, so it always goes back to all, the usual one. It's set only when this turns on or off:
+  // one that the person chooses meanwhile stays.
+  if (on && !linesOnly) {
+    await physcad.storage.set("linesOnly", true); // PhysCAD keeps the filter when it's closed: see below
+    await physcad.commands.run("select.line", {});
+    linesOnly = true;
+  } else if (!on && linesOnly) {
+    await physcad.commands.run("select.all", {});
+    linesOnly = false;
+    await physcad.storage.set("linesOnly", false);
+  }
+  return { lines: linesOnly };
+}
+physcad.commands.register({
+  id: "pickLines",
+  title: "Pick Sketch Lines",
+  description: "Used by the panel: while on, PhysCAD's selection filter is set to lines whenever a sketch shows whose lines couldn't be picked otherwise. Off sets it back to all.",
+  params: { type: "object", properties: { on: { type: "boolean" } }, required: ["on"] },
+  run: ({ on }) => (filtering = filtering.catch(() => {}).then(() => filterLines(on))),
+});
+// PhysCAD was closed, or the plugin stopped, before the filter was put back.
+(async () => {
+  if (!(await physcad.storage.get("linesOnly"))) return;
+  linesOnly = true;
+  await physcad.commands.run("pickLines", { on: false });
+})().catch(() => {});
+
+physcad.events.on("panelClosed", ({ panel }) => {
+  if (panel !== "panel") return;
+  physcad.commands.run("extrusionPreview", {}).catch(() => {});
+  physcad.commands.run("pickLines", { on: false }).catch(() => {});
+});
 
 // Adds an extrusion at the origin along +Z, or one jointed to each thing picked (`picks`) or, given
 // `id`, changes one. `preview` shows a change without keeping it.

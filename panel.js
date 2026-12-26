@@ -253,7 +253,31 @@ async function follow() {
 // PhysCAD has no event for switching documents, and the selection needn't change with it. Nor for changes to the
 // model, which put the draft back as it was first added: it's shown again then, once no tool is in use.
 let tool = null;
-physcad.events.on("toolChanged", (e) => { tool = e.tool; });
+physcad.events.on("toolChanged", (e) => { tool = e.tool; pickLines(); });
+
+// Lines of a closed shape can only be picked with PhysCAD's filter set to lines: pickLines in main.js does that where it's
+// needed. PhysCAD doesn't say when a sketch is shown, hidden or closed, so it's asked again every second while picking.
+let lines = false, asking = null, again = false;
+function pickLines() {
+  again = true;
+  return asking ??= (async () => {
+    await null; // or, with nothing to do, it would be over before `asking` is set
+    try {
+      while (again) {
+        again = false;
+        const on = onPicked() && picking && !tool && await physcad.ui.workspace() === "model";
+        const was = lines;
+        if (on || lines) ({ lines } = await physcad.commands.run("pickLines", { on }));
+        if (lines !== was) $("bodyHint").textContent = bodyHint();
+      }
+    } catch { /* no document is open, say: tried again */ }
+    finally { asking = null; }
+  })();
+}
+if (!feature) {
+  setInterval(() => { if (onPicked() && picking) pickLines(); }, 1000);
+  physcad.events.on("workspaceChanged", pickLines);
+}
 if (!feature) setInterval(async () => {
   const doc = (await physcad.document.current().catch(() => null))?.id;
   if (doc && home && doc !== home) return addPicked();
@@ -415,7 +439,7 @@ function showGeometry() {
     return row;
   }));
 }
-$("pick").addEventListener("click", () => { picking = !picking; already = null; layout(); if (picking) addPicked(); });
+$("pick").addEventListener("click", () => { picking = !picking; already = null; layout(); pickLines(); if (picking) addPicked(); });
 $("clear").addEventListener("click", () => remove(geometry));
 $("count").addEventListener("click", () => { listed = !listed; layout(); });
 const isStraight = (p) => !!names.get(keyOf(p)).straight;
@@ -424,6 +448,7 @@ function bodyHint() {
   if (feature) return "The reference point stays where it is; the extrusion moves around it.";
   if (!onPicked()) return `The profile is on the ${$("bodyPlane").value} plane with its reference point on the origin, the length along ${RUNS[$("bodyPlane").value]}.`;
   const n = pickedPlaces().length;
+  if (!n && lines) return "Click a line of a sketch or an edge of a body. The sketch doesn't have to be open. To pick a face or a plane, set PhysCAD's selection filter to all.";
   if (!n) return `${picking ? "Click" : "Press +, then click"} a face, edge, hole rim, sketch line or point, or origin plane. For a corner, set PhysCAD's selection filter to points.`;
   return `${n > 1 ? "One extrusion is placed on each" : "The extrusion is placed there"} by its reference point, in the active component.`
     + (unseen ? " What's picked on a curved face can't be previewed, but Create places it." : "")
@@ -527,7 +552,7 @@ $("series").addEventListener("change", () => { $("bore").value = DEFAULT_BORE[$(
 for (const f of FIELDS) if (f !== "series") $(f).addEventListener("change", changed);
 const CHOICES = ["output", "target", "plane", "on", "bodyPlane", "direction", "turn", "lengthFrom"];
 for (const f of CHOICES) {
-  $(f).addEventListener("change", () => { held = false; if (before) delete before[f]; if (f === "on" && onPicked()) picking = true; layout(); if (f === "on" || f === "output") addPicked(); else preview(); physcad.storage.set(f, $(f).value); });
+  $(f).addEventListener("change", () => { held = false; if (before) delete before[f]; if (f === "on" && onPicked()) picking = true; layout(); pickLines(); if (f === "on" || f === "output") addPicked(); else preview(); physcad.storage.set(f, $(f).value); });
 }
 make.addEventListener("click", () => busy(async () => {
   await adding;
@@ -563,6 +588,6 @@ $("openSketch").addEventListener("click", () => physcad.commands.run("sketch.edi
   }
   layout();
   await showGroups();
-  if (!feature) addPicked();
+  if (!feature) { pickLines(); addPicked(); }
 })().catch(fail);
 new ResizeObserver(() => requestAnimationFrame(draw)).observe(svg);
