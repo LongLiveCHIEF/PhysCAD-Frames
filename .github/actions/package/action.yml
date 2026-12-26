@@ -18,7 +18,4 @@ runs:
           profiles.json
           panel.html
           panel.js
-          trim.html
-          trim.js
           icon.svg
-          trim.svg
