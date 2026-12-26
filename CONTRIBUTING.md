@@ -19,6 +19,19 @@ This runs every `tests/*.test.mjs` with Node's own test runner. They check the g
 main.js against a stand-in for PhysCAD, and the files plugin.json names. They don't cover how PhysCAD draws it or
 how the panel behaves, so try those in PhysCAD. GitHub runs the tests on each pull request and each push to `main`.
 
+## Pull request builds
+
+GitHub also builds the plugin from each pull request, when it is opened and each time it is updated, and attaches the package to the
+**Pull request build** run (.github/workflows/pull-request.yml). README.md tells users how to
+[download and try it](README.md#trying-a-pull-request); you can review a pull request the same way.
+
+- It builds the pull request merged into `main`, so there is no build while the two conflict. It doesn't wait for the tests: check that they pass too.
+- The version is the one in plugin.json with `-pr.<pull request>.<build ID>` added, such as `0.5.0-pr.13.51960407494`. The build ID is
+  GitHub's run ID, the number in the run's address, so a version someone reports leads to
+  `https://github.com/LongLiveCHIEF/PhysCAD-Frames/actions/runs/<build ID>`. It is set only in the build, so don't commit it.
+- GitHub may hold the runs of a first-time contributor's pull request until a maintainer approves them. Read the changes first.
+- A build is deleted after 90 days. To make a new one, push to the pull request, or close and reopen it.
+
 ## Commits and versions
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org), as Commitizen writes them. Versions follow

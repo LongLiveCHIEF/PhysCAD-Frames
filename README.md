@@ -92,6 +92,27 @@ radii in wall thicknesses: AISC and A513, 2; EN 10219, 2 up to 6 mm, 2.5 up to 1
 Mills vary, and A513 gives no figure, so its corners are a guess. AISC sizes are from the AISC shapes database; the others are common sizes from
 suppliers' tables, not everything in the standard.
 
+## Trying a pull request
+
+Changes are tried out in [pull requests](https://github.com/LongLiveCHIEF/PhysCAD-Frames/pulls) before they are released, and
+we'd like your feedback on any that are open. You don't need to know any code: each one has a build of the plugin to install.
+
+1. Sign in to GitHub, which it requires for these downloads, and open the pull request.
+2. On its **Checks** tab, click the name **Pull request build** on the left. Under **Artifacts**, near the bottom of the page that opens, download the
+   file named like `frames-0.5.0-pr.13.51960407494.physcadplugin`: the version it's based on, the pull request's number and the build ID.
+3. In PhysCAD, open Preferences, **Plugins**, click **Install plugin…** and choose the file. It replaces the Frames you have and keeps its settings.
+4. Comment on the pull request with what works, what doesn't and what you'd change. Include the version, which PhysCAD shows in the
+   list of plugins, so we know which build you tried.
+
+A build is unfinished work, and only as trustworthy as whoever wrote the pull request: look at who that is, and try it on a copy of
+your documents. A document saved with it may not work the same in the released version.
+
+Each update to a pull request makes a new build. GitHub deletes a build after 90 days, and makes none while the pull request conflicts with `main`.
+If there's nothing to download, ask in a comment.
+
+To go back, download the `.physcadplugin` file of the [latest release](https://github.com/LongLiveCHIEF/PhysCAD-Frames/releases/latest) and
+install it the same way. If PhysCAD asks whether to replace the build with an older version, click **Replace**.
+
 ## Development
 
 - plugin.json: its name, id, permissions, panels and the "extrusion" feature.
