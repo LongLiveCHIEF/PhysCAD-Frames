@@ -433,7 +433,7 @@ async function showDraft(given) {
   else id = await physcad.features.add("extrusion", draft);
   return { id, missing: all.length - poses.length };
 }
-physcad.events.on("panelClosed", () => physcad.commands.run("extrusionPreview", {}).catch(() => {}));
+physcad.events.on("panelClosed", ({ panel }) => { if (panel === "panel") physcad.commands.run("extrusionPreview", {}).catch(() => {}); });
 
 // Adds an extrusion at the origin along +Z, or one jointed to each thing picked (`picks`) or, given
 // `id`, changes one. `preview` shows a change without keeping it.
@@ -460,6 +460,7 @@ physcad.commands.register({
       matchLength: { type: "boolean", description: "With picks: on straight edges and sketch lines, use their own length instead of length; with direction flat it runs end to end (default false)" },
       id: { type: "string", description: "An extrusion feature to change, instead of adding one" },
       preview: { type: "boolean", description: "With id: show the change without keeping it" },
+      group: { type: "string", description: "Without id: put the new extrusions in this frame group (an id from frameGroups), or \"new\" for a group of their own, which takes at least two" },
     },
     additionalProperties: false,
   },
@@ -473,11 +474,12 @@ physcad.commands.register({
       await physcad.features.update(args.id, params, { preview: true });
       return { id: args.id, ...params };
     }
+    if (args.group && !args.id && args.group !== "new") groupById((await readGroups()).groups, args.group);
     if (args.picks && !args.id) {
       await endDraft();
       const ids = await place(params, args);
       await physcad.storage.set("last", params);
-      return { ids, ...params };
+      return { ids, ...(await groupNew(ids, args.group)), ...params };
     }
     const id = args.id
       ? await physcad.features.update(args.id, params)
@@ -487,9 +489,15 @@ physcad.commands.register({
     if (!args.id) await setMaterial(id, params);
     const { poses, ...last } = params;
     await physcad.storage.set("last", last);
-    return { id, ...params };
+    return { id, ...(args.id ? {} : await groupNew([id], args.group)), ...params };
   },
 });
+// Groups frames just made: { group: its id }, or null for a new group of only one, which can't be.
+async function groupNew(ids, group) {
+  if (!group) return {};
+  if (group !== "new") return { group: await changeGroup(group, { add: ids }) };
+  return { group: ids.length > 1 ? await createGroup(ids) : null };
+}
 
 // An arc is kept as three points on it: its center is as far from each.
 function arcCenter({ a, m, b }) {
@@ -565,6 +573,125 @@ physcad.commands.register({
     return { sketch: id, profiles: curves.length ? targets.length : 0 };
   },
 });
+
+// ---- Frame groups. Each is one of PhysCAD's Rigid Groups, tagged as made here, so it has a row in the browser's Other
+// tab, in a folder of this plugin's. PhysCAD keeps what it holds; nothing else is stored. It can be changed there too, so
+// it may hold parts that aren't frames: those are kept.
+const GROUP_TAG = "physcad-frames";
+
+// Every frame in the document, and every group with its frames. missing: how many parts it held that were deleted, which
+// PhysCAD shows as an error. A frame held through its whole component is `fixed`: it can't be taken out by itself.
+async function readGroups() {
+  const [doc, made] = [await physcad.model.document(), await physcad.features.list()];
+  const bodies = new Map(doc.bodies.map((b) => [b.id, b])), parents = new Map(doc.components.map((c) => [c.id, c.parent]));
+  const inside = (component, held) => !!component && (held.includes(component) || inside(parents.get(component), held));
+  const frames = made.filter((f) => !f.params.draft && bodies.has(f.id)).map((f) => ({ id: f.id, name: f.name, profile: bodies.get(f.id).name }));
+  const groups = doc.timeline.filter((f) => f.group && f.tag === GROUP_TAG).map(({ id, name, members }) => {
+    const { bodies: held = [], components = [] } = members ?? {}, left = held.filter((b) => bodies.has(b)), whole = components.filter((c) => parents.has(c));
+    const own = frames.flatMap((f) => left.includes(f.id) ? [f] : inside(bodies.get(f.id).component, whole) ? [{ ...f, fixed: true }] : []);
+    return {
+      id, name, frames: own, bodies: left, components: whole,
+      others: left.filter((b) => !frames.some((f) => f.id === b)).length + whole.length,
+      missing: held.length - left.length + components.length - whole.length,
+    };
+  });
+  return { groups, frames, single: frames.filter((f) => !groups.some((g) => g.frames.some((x) => x.id === f.id))) };
+}
+
+function groupById(groups, id) {
+  const group = groups.find((g) => g.id === id);
+  if (!group) throw new Error(physcad.tx("That frame group isn't in the model any more"));
+  return group;
+}
+
+// These frames, checked: each is one of this plugin's and in no group yet.
+function ungrouped({ groups, frames }, ids) {
+  return [...new Set(ids)].map((id) => {
+    const frame = frames.find((f) => f.id === id), group = groups.find((g) => g.frames.some((f) => f.id === id));
+    if (!frame) throw new Error(physcad.tx("Only frames made with this plugin can be grouped"));
+    if (group) throw new Error(physcad.tx("{0} is already in {1}: take it out of that first", frame.name, group.name));
+    return id;
+  });
+}
+
+async function createGroup(ids, name) {
+  const all = await readGroups(), bodies = ungrouped(all, ids);
+  if (bodies.length < 2) throw new Error(physcad.tx("A group needs at least two frames"));
+  let n = all.groups.length + 1;
+  const numbered = () => physcad.tx("Frame group {0}", n);
+  while (all.groups.some((g) => g.name === numbered())) n++;
+  const { id } = await physcad.commands.run("assembly.rigidGroup", { bodies, name: name?.trim() || numbered(), tag: GROUP_TAG });
+  const folder = physcad.tx("Frames"), items = [`g:${id}`];
+  const { otherFolders = [] } = JSON.parse((await physcad.commands.run("document.getJson", {})).json);
+  const own = otherFolders.find((f) => f.name === folder);
+  if (own) await physcad.commands.run("browser.moveToOtherFolder", { items, folder: own.id });
+  else await physcad.commands.run("browser.newOtherFolder", { name: folder, items });
+  return id;
+}
+
+async function changeGroup(id, { name, add = [], remove = [] }) {
+  const all = await readGroups(), group = groupById(all.groups, id);
+  const bodies = [...group.bodies.filter((b) => !remove.includes(b)), ...ungrouped(all, add)];
+  if (remove.some((b) => !group.bodies.includes(b))) throw new Error(physcad.tx("That frame isn't in {0} by itself", group.name));
+  if (add.length || remove.length || group.missing) {
+    if (bodies.length + group.components.length < 2) throw new Error(physcad.tx("A group needs at least two frames: ungroup it instead"));
+    await physcad.commands.run("assembly.editRigidGroup", { id, bodies, components: group.components });
+  }
+  if (name?.trim() && name.trim() !== group.name) await physcad.commands.run("feature.rename", { id, name: name.trim() });
+  return id;
+}
+
+physcad.commands.register({
+  id: "frameGroups",
+  title: "Frame Groups",
+  description: "List the frame groups, each with its frames, and `single`, the frames in no group. A frame's profile is its body's name, with its length. missing: how many parts of a group were deleted (frameGroupChange with only its id repairs it).",
+  run: async () => {
+    const { groups, single } = await readGroups();
+    return { groups: groups.map(({ id, name, frames, others, missing }) => ({ id, name, frames, others, missing })), single };
+  },
+});
+physcad.commands.register({
+  id: "frameGroupCreate",
+  title: "New Frame Group",
+  description: "Group two or more frames made with this plugin. They then move as one, and the group is in the Frames folder of the browser's Other tab. A frame can be in one group only.",
+  params: {
+    type: "object",
+    properties: { frames: { type: "array", items: { type: "string" }, minItems: 2, description: "Feature ids" }, name: { type: "string" } },
+    required: ["frames"],
+    additionalProperties: false,
+  },
+  run: async ({ frames, name }) => ({ id: await createGroup(frames, name) }),
+});
+physcad.commands.register({
+  id: "frameGroupChange",
+  title: "Change Frame Group",
+  description: "Rename a frame group, add frames to it or take some out. Parts of it that were deleted are dropped from it.",
+  params: {
+    type: "object",
+    properties: {
+      id: { type: "string", description: "The group's id" },
+      name: { type: "string" },
+      add: { type: "array", items: { type: "string" }, description: "Feature ids" },
+      remove: { type: "array", items: { type: "string" }, description: "Feature ids" },
+    },
+    required: ["id"],
+    additionalProperties: false,
+  },
+  run: async ({ id, ...changes }) => ({ id: await changeGroup(id, changes) }),
+});
+physcad.commands.register({
+  id: "frameGroupDissolve",
+  title: "Ungroup Frames",
+  description: "Take a frame group away. Its frames stay.",
+  params: { type: "object", properties: { id: { type: "string", description: "The group's id" } }, required: ["id"], additionalProperties: false },
+  run: async ({ id }) => {
+    groupById((await readGroups()).groups, id);
+    await physcad.commands.run("assembly.dissolve", { id });
+    return { id };
+  },
+});
+physcad.commands.register({ id: "openGroups", title: "Frame Groups Panel", description: "Open the Frame groups panel.", run: () => physcad.ui.openPanel("groups") });
+physcad.ui.addToolbarButton({ command: "openGroups", tip: physcad.tx("Frame groups: group frames and see what each group holds"), icon: "groups.svg" });
 
 // A command for the toolbar button: opens the panel.
 physcad.commands.register({ id: "open", title: "Frames", description: "Open the Frames panel.", run: () => physcad.ui.openPanel("panel") });

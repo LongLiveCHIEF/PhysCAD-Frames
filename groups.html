@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<head><style>
+  .hint { margin: 2px 12px 6px; }
+  [hidden] { display: none !important; }
+  section { margin: 8px 0; padding: 6px 12px; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+  header { display: flex; align-items: center; gap: 6px; }
+  h3 { flex: 1; margin: 0; font-size: inherit; font-weight: 600; text-transform: uppercase; }
+  header input { flex: 1; min-width: 0; font: inherit; font-weight: 600; color: inherit; background: none; border: 1px solid transparent; border-radius: 4px; padding: 2px 4px; }
+  header input:hover, header input:focus { border-color: color-mix(in srgb, currentColor 30%, transparent); }
+  ul { margin: 4px 0; padding: 0; max-height: 240px; overflow-y: auto; list-style: none; }
+  li { display: flex; align-items: center; gap: 4px; padding: 3px 0 3px 8px; }
+  li + li { border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+  li.picked { box-shadow: inset 2px 0 0 #4f9cff; }
+  li .frame { flex: 1; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+  li button { padding: 0 8px; border: 0; background: none; box-shadow: none; }
+  small, .count { opacity: .6; }
+  .tools { display: flex; flex-wrap: wrap; gap: 4px; }
+</style></head>
+<body>
+  <p class="hint note" id="hint"></p>
+  <div class="actions"><button class="primary" id="create">Group</button></div>
+  <div id="groups"></div>
+  <section id="single"><header><h3>Not in a group</h3><span class="count"></span></header><ul></ul></section>
+  <script src="groups.js"></script>
+</body>
+</html>

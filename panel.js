@@ -445,6 +445,7 @@ function layout() {
   $("sketchOptions").hidden = !sketch;
   $("bodyOptions").hidden = sketch;
   $("onRow").hidden = !!feature;
+  $("groupRow").hidden = !!feature;
   $("bodyPlaneRow").hidden = !!feature || onPicked();
   showGeometry();
   $("directionRow").hidden = $("turnRow").hidden = !onPicked();
@@ -470,6 +471,24 @@ function picked(list) {
   if (!feature) { layout(); if (!ending) addPicked(); }
 }
 physcad.events.on("selectionChanged", (e) => picked(e.picks));
+
+// ---- The frame group new bodies go in. The groups can change elsewhere, so they're read again when the pointer comes here.
+async function showGroups(chosen = $("group").value) {
+  if (feature) return;
+  const { groups } = await physcad.commands.run("frameGroups", {});
+  const values = [["", "None"], ["new", "New group"], ...groups.map((g) => [g.id, g.name])];
+  if (JSON.stringify(values) === showGroups.last && chosen === $("group").value) return; // it may be open
+  showGroups.last = JSON.stringify(values);
+  $("group").replaceChildren(...values.map(([value, text]) => new Option(text, value)));
+  $("group").value = values.some(([value]) => value === chosen) ? chosen : "";
+}
+document.documentElement.addEventListener("pointerenter", () => showGroups().catch(() => {})); // nobody asked for this
+/** Makes bodies, in the group chosen. The next ones go in the same group. */
+async function create(place, opts) {
+  const group = $("group").value, made = await run({ ...place, ...(group ? { group } : {}) }, opts);
+  if (group === "new" && !made.group) await physcad.ui.toast("A group needs at least two frames, so this one isn't in a group", "warning");
+  await showGroups(made.group ?? group);
+}
 
 async function insert() {
   const existing = $("target").value === "existing";
@@ -518,9 +537,9 @@ make.addEventListener("click", () => busy(async () => {
   // The draft goes first, in a step of its own: undoing the extrusions mustn't bring it back.
   if (draftId) await endPreview();
   if (feature) await run({ id: feature.id });
-  else if (onPicked()) await run(placing(), { docId: home }); // the picks are that document's
+  else if (onPicked()) await create(placing(), { docId: home }); // the picks are that document's
   // XY is how an extrusion is built, so needs no placing.
-  else { await run($("bodyPlane").value === "XY" ? {} : onOrigin()); held = true; }
+  else { await create($("bodyPlane").value === "XY" ? {} : onOrigin()); held = true; }
   if (onPicked()) { picks = []; remove(geometry); } // so a second click doesn't put another in the same place
   if (feature) await physcad.panel.close();
 }));
@@ -543,6 +562,7 @@ $("openSketch").addEventListener("click", () => physcad.commands.run("sketch.edi
     picks = (await physcad.model.selection()).selection ?? [];
   }
   layout();
+  await showGroups();
   if (!feature) addPicked();
 })().catch(fail);
 new ResizeObserver(() => requestAnimationFrame(draw)).observe(svg);

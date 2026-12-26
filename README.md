@@ -72,6 +72,25 @@ An extrusion placed on a body gets a rigid joint to it, and follows that body. O
 sketch that isn't on a body's face, is fixed in space, with no joint. Neither follows later changes to a sketch's points
 or lines, and a length taken from an edge or line is set once: edit the extrusion to change it.
 
+## Frame groups
+
+A group keeps frames together, such as the sides of one table, and they then move as one. **Frame groups**, the second toolbar button, opens
+a panel that lists every group with its frames, each with its profile and length, and the frames that are in no group.
+
+- To make one, select two or more frames in the model (Ctrl-click for more than one) and press **Group**. Or choose
+  *Frame group* in the Frames panel before **Create**: **New group** puts everything that Create makes in one group, and an existing
+  group is added to.
+- Click a group's name to change it. **Select** selects its frames in the model, **Add selected** adds the selected ones that are in no
+  group, **×** takes a frame out, and **Ungroup** takes the group away but keeps its frames.
+- A frame can be in one group only, and a group needs at least two frames.
+- If a frame of a group is deleted, PhysCAD marks the group as failed. **Repair** in the panel leaves the deleted one out.
+
+Each group is one of PhysCAD's Rigid Groups. It is a step in the timeline, and a row in the browser's **Other** tab, in a folder called
+*Frames*, where you can rename it or move it to another folder. If you rename the *Frames* folder, the next group makes a new one.
+Double-clicking the row opens PhysCAD's own editor for what the group holds, which works too. Rigid Groups made with PhysCAD's own tool aren't listed in the panel.
+
+The plugin needs the permission to change the view and the selection for the folder and for **Select**.
+
 ## Drawing a sketch
 
 <img src="docs/panel-sketch.png" width="360" alt="The panel set to draw a sketch"> <img src="docs/sketch.png" width="360" alt="A V-slot 40x20 profile drawn as a sketch">
@@ -118,7 +137,7 @@ install it the same way. If PhysCAD asks whether to replace the build with an ol
 - plugin.json: its name, id, permissions, panels and the "extrusion" feature.
 - build.js: the geometry. main.js: the commands, input checks and the format of a profile (`section`).
 - profiles.json: the standard tube and pipe sizes; main.js says how it's laid out. Tests: `node --test`.
-- panel.html / panel.js: the panel.
+- panel.html / panel.js: the panel. groups.html / groups.js: the Frame groups panel.
 - physcad-plugin.d.ts: the plugin API's types. main.js and panel.js point at it
   (`/// <reference path="./physcad-plugin.d.ts" />`), and jsconfig.json tells the editor about them,
   so VS Code (or another editor that reads jsconfig.json) offers `physcad.` and its docs as you type.
