@@ -90,3 +90,32 @@ test("when one can't be built, nothing is left half placed", async () => {
   await assert.rejects(generate({ picks: [{ type: "plane", plane: "XY" }] }), /It broke/);
   assert.equal(features.size, 0);
 });
+
+test("each pick can have an orientation of its own, in the preview too", async () => {
+  answers["sketch.get"] = () => ({
+    entities: [{ id: "l1", kind: "line", a: [0, 0], b: [300, 0] }, { id: "l2", kind: "line", a: [0, 50], b: [200, 50] }],
+    frame: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] },
+  });
+  const line = (id, orient) => ({ type: "entity", sketch: "s1", id, orient });
+  const args = {
+    picks: [line("l1", { direction: "flat", turn: 0, reference: [10, 10], along: "end" }), line("l2", { direction: "out", turn: 90 })],
+    direction: "in", reference: [0, -10], matchLength: true,
+  };
+  const check = (own) => {
+    assert.deepEqual(own.map((p) => [p.length, p.along, p.reference]), [[300, "end", [10, 10]], [200, "start", [0, -10]]]);
+    const rounded = (v) => v.map((c) => Math.round(c * 1e9) / 1e9 + 0);
+    assert.deepEqual(own.map((p) => [rounded(p.o), rounded(p.z), rounded(p.x)]), [[[300, 0, 0], [1, 0, 0], [0, 1, 0]], [[100, 50, 0], [0, 0, 1], [0, 1, 0]]]);
+  };
+  const { id } = plain(await commands.extrusionPreview.run(args));
+  check(features.get(id).params.poses);
+  features.clear();
+  const { ids } = await generate(args);
+  check(ids.map((made) => { const { poses: [pose], ...own } = features.get(made).params; return { ...pose, ...own }; }));
+});
+
+for (const [orient, message] of [[{ direction: "up" }, /direction must be/], [{ turn: "x" }, /turn must be/], [{ reference: [99, 0] }, /on the profile/], [{ along: "top" }, /start, middle or end/]]) {
+  test(`refuses a pick with ${JSON.stringify(orient)} and adds nothing`, async () => {
+    await assert.rejects(generate({ picks: [{ type: "plane", plane: "XY" }, { type: "vertex", at: [50, 0, 0], orient }] }), message);
+    assert.equal(features.size, 0);
+  });
+}

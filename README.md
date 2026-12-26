@@ -54,18 +54,30 @@ extrusion: editing one keeps where it is.
   them belongs to a closed shape, the panel sets PhysCAD's selection filter to lines while you pick, as a click would take
   the whole shape otherwise. Faces and origin planes can't be clicked then: hide the sketch, or set the filter to all yourself. The filter
   goes back to all when you turn **+** off, start a PhysCAD tool, open a sketch or close the panel.
-- Picking a line of a sketch runs the extrusion along it, at the line's length: *Direction* changes to **Flat**, *Turn* to 0° and
-  *Length from* to **Picked edges**. Change any of them to place it differently. Your own choices come back once no line is in the list.
+- Picking a line of a sketch runs the extrusion along it, at the line's length: it starts with *Direction* **Flat** and *Turn* 0°, and
+  *Length from* changes to **Picked edges**, for as long as a line is in the list.
 - To run an extrusion along a body's edge, choose *Direction* **Flat** and *Length from* **Picked edges**: it then
   spans it from end to end.
 - *Length from*: **Set length** uses the *Length* box for all of them; **Picked edges** gives each extrusion the length of
   the straight edge or sketch line it's on. Anything else picked has no length to match and uses the *Length* box.
+- To place on a corner, pick it with PhysCAD's selection filter set to points.
+- An edge or corner uses the flat face beside it that faces up most. Pick another face beside it as well to use that one.
+
+**Frame group**, under *Place on*, puts everything that Create makes in one [group](#frame-groups). For a **New group**, type its name in *Group name*,
+or leave that empty to have it numbered.
+
+## Orientation
+
+Each extrusion has an orientation of its own. Click an item in the *Geometry* list, or click it again in the model, and **Orientation** shows its name
+and settings; the item is also selected in the model, to show which one it is. A change applies to that item only. **Apply to all** gives every
+item in the list the same settings. The next thing picked starts with the settings last given to one of its sort: a sketch line, or anything else.
+A face picked along with edges or corners only says which way is out, so it has none.
+
+- *Direction*: **Out** of the face, **In** through it, or **Flat** along it with the profile's top (+Y) side out.
+- *Turn* rotates it about the way out.
 - *Along length* chooses the point along the extrusion that is placed: its **Start**, **Middle** or **End**. On an edge or a sketch
   line it goes at the middle. Lying **Flat** at a set length, it lines up with the same point of the line instead, start to start.
-  To place on a corner, pick it with PhysCAD's selection filter set to points.
-- An edge or corner uses the flat face beside it that faces up most. Pick another face beside it as well to use that one.
-- *Direction*: **Out** of the face, **In** through it, or **Flat** along it with the profile's top (+Y) side out.
-  *Turn* rotates it about the way out.
+- The reference point, in the profile.
 
 The reference point is the point of the extrusion that lands there. Click it in the preview (a corner,
 a midpoint, a hole's or cavity's center, or the center of a channel's opening, level with the outer face; scroll to
@@ -82,7 +94,7 @@ A group keeps frames together, such as the sides of one table, and they then mov
 a panel that lists every group with its frames, each with its profile and length, and the frames that are in no group.
 
 - To make one, select two or more frames in the model (Ctrl-click for more than one) and press **Group**. Or choose
-  *Frame group* in the Frames panel before **Create**: **New group** puts everything that Create makes in one group, and an existing
+  *Frame group* in the Frames panel before **Create**: **New group** puts everything that Create makes in one group, under the name you give it, and an existing
   group is added to.
 - Click a group's name to change it. **Select** selects its frames in the model, **Add selected** adds the selected ones that are in no
   group, **×** takes a frame out, and **Ungroup** takes the group away but keeps its frames.

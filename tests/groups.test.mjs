@@ -110,6 +110,8 @@ test("new extrusions go in a new group or an existing one", async () => {
   assert.equal(two.ids.length, 2);
   const one = await run("aluminumExtrusionGenerator", { group: two.group });
   assert.deepEqual(await listed(), [["Frame group 1", [...two.ids, one.id]]]);
+  await run("aluminumExtrusionGenerator", { picks: [corner(100), corner(150)], group: "new", groupName: " Table " });
+  assert.equal((await listed())[1][0], "Table");
   assert.equal((await run("aluminumExtrusionGenerator", { group: "new" })).group, null);
   const made = features.size;
   await assert.rejects(run("aluminumExtrusionGenerator", { group: "gone" }), /isn't in the model/);
