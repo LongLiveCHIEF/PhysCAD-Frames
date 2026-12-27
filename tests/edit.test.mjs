@@ -38,6 +38,7 @@ beforeEach(async () => {
         add: async (kind, params) => add({ type: "plugin", params }),
         update: async (id, params, opts) => { if (opts?.preview) previews.push(plain(params)); else change(id, { params }); return id; },
         get: async (id) => ({ ...features.find((f) => f.id === id), error: null }),
+        endPreview: async () => true,
         list: async () => features.filter((f) => f.type === "plugin"),
       },
       document: { current: async () => ({ id: "d" }) },
@@ -50,29 +51,30 @@ beforeEach(async () => {
 });
 const run = async (id, args = {}) => plain(await commands[id].run(args));
 const generate = (args) => run("aluminumExtrusionGenerator", args);
+const placedOn = async (id) => (await run("framePlacements", { ids: [id] })).frames[0].placed;
 const line = (id) => ({ type: "entity", sketch: "s", id }), top = { type: "face", body: "plate", face: "top" };
 const paramsOf = (id) => features.find((f) => f.id === id).params, joints = () => features.filter((f) => f.type === "joint");
 const select = async (...picks) => { for (const fn of events.selectionChanged) await fn({ picks }); };
 
 test("what an extrusion is placed on is kept with it", async () => {
   const { ids: [id] } = await generate({ picks: [line("a")], direction: "flat", turn: 90, matchLength: true });
-  assert.deepEqual(await run("framePlacement", { id }), { picks: [line("a")], direction: "flat", turn: 90, matchLength: true });
+  assert.deepEqual(await placedOn(id), { picks: [line("a")], direction: "flat", turn: 90, matchLength: true });
 });
 
 test("one made before that was kept is found on its line, however it lies there", async () => {
   for (const direction of ["flat", "out", "in"]) for (const turn of [0, 90, -30]) for (const along of ["start", "middle", "end"]) {
     const { ids: [id] } = await generate({ picks: [line("b")], direction, turn, along, length: 55 });
     delete paramsOf(id).placed;
-    const found = await run("framePlacement", { id }), where = `${direction} ${turn} ${along}`;
+    const found = await placedOn(id), where = `${direction} ${turn} ${along}`;
     assert.deepEqual(found, { picks: [line("b")], direction, turn, matchLength: false }, where);
   }
 });
 
 test("one on the origin is on the XY plane, and one in a place of its own isn't known", async () => {
   const { id } = await generate({});
-  assert.deepEqual(await run("framePlacement", { id }), { picks: [{ type: "plane", plane: "XY" }], direction: "out", turn: 0 });
+  assert.deepEqual(await placedOn(id), { picks: [{ type: "plane", plane: "XY" }], direction: "out", turn: 0 });
   change(id, { params: { ...paramsOf(id), poses: [{ o: [1, 2, 3], x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }] } });
-  assert.equal(await run("framePlacement", { id }), null);
+  assert.equal(await placedOn(id), null);
 });
 
 test("changing only the profile leaves it where it is", async () => {
@@ -98,7 +100,7 @@ test("moved onto a body it gets a joint, changed there, and gone once it's off i
   await generate({ id, picks: [top], direction: "flat", turn: 45 });
   assert.deepEqual([joints().length, joints()[0].id, joints()[0].turn], [1, joint.id, 45]);
   delete paramsOf(id).placed;
-  assert.deepEqual(await run("framePlacement", { id }), { picks: [top], direction: "flat", turn: 45 });
+  assert.deepEqual(await placedOn(id), { picks: [top], direction: "flat", turn: 45 });
   await generate({ id, picks: [line("a")] });
   assert.deepEqual([joints().length, paramsOf(id).poses.length], [0, 1]);
 });
@@ -137,6 +139,39 @@ test("a change that fails in a group leaves the group holding", async () => {
   await assert.rejects(generate({ id: two, picks: [top] }));
   assert.deepEqual(plain(features).map(({ suppressed, ...f }) => f), before);
   assert.ok(!features.some((f) => f.suppressed));
+});
+
+test("a preview of several shows the others in the one it's on, placed from where its joint has it", async () => {
+  const { ids: [one, two] } = await generate({ picks: [line("a"), line("b")] });
+  const items = [{ id: two, series: "40", length: 200 }, { picks: [line("a")], direction: "flat", matchLength: true }];
+  assert.equal((await run("framesPreview", { host: one, items })).unseen, 0);
+  let [{ series, poses }] = previews;
+  assert.deepEqual([series, poses.length, poses[1].shape.series, poses[1].o, poses[2].shape.length], ["20", 3, "40", [300, 100, 0], 300]);
+  await generate({ id: one, picks: [top] }); // its place is now the joint's: 5, 5, 10
+  previews = [];
+  await run("framesPreview", { host: one, items });
+  [{ poses }] = previews;
+  assert.deepEqual([poses[0].o, poses[1].o], [[0, 0, 0], [300, 100, 0]]);
+  await run("framesPreview", { host: one, items: [{ id: one, picks: [line("a")] }] });
+  assert.deepEqual(previews[1].poses.map((p) => p.o), [[145, -5, -10]]);
+  assert.equal(features.filter((f) => f.type === "plugin").length, 2);
+});
+
+test("several are changed at once, and nothing is if one of them is wrong", async () => {
+  const { ids: [one, two] } = await generate({ picks: [line("a"), line("b")] }), before = plain(features);
+  await assert.rejects(run("framesUpdate", { items: [{ id: one, series: "40" }, { id: two, length: 0 }] }), /length/);
+  assert.deepEqual(plain(features), before);
+  await run("framesUpdate", { items: [{ id: one, series: "40" }, { id: two, picks: [line("a")], direction: "flat", matchLength: true }] });
+  assert.deepEqual([paramsOf(one).series, paramsOf(one).poses, paramsOf(two).length], ["40", before.find((f) => f.id === one).params.poses, 300]);
+});
+
+test("nothing changes when one can't be placed, and new ones aren't left behind when one after them can't be made", async () => {
+  const { ids: [one] } = await generate({ picks: [line("a")] }), before = plain(features);
+  await assert.rejects(run("framesUpdate", { items: [{ id: one, series: "40" }, { picks: [{ ...top, face: "gone" }] }] }), /isn't in the model/);
+  assert.deepEqual(plain(features), before);
+  broken = true;
+  await assert.rejects(run("framesUpdate", { items: [{ picks: [line("b")] }, { id: one, picks: [top] }] }));
+  assert.deepEqual(plain(features), before);
 });
 
 test("a change that fails leaves it as it was", async () => {

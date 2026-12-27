@@ -2,7 +2,7 @@
 
 A PhysCAD plugin that makes T-slot or V-slot aluminum extrusions: 20, 30 or 40 mm series, 1 to 4 cells each way,
 any length up to 6000 mm, with an optional center bore. It also makes [standard steel tube and pipe and PVC pipe](#tube-and-pipe).
-Each one is a single timeline feature; [click it to edit it](#changing-an-extrusion). New extrusions are given the material
+Each one is a single timeline feature; [click it to edit it](#changing-extrusions). New extrusions are given the material
 Aluminum 6061-T6; editing one keeps whatever material it has by then.
 
 ![Two extrusions jointed to a plate: one standing on its corner, one lying flat along its edge](docs/jointed-extrusions.png)
@@ -64,21 +64,25 @@ length runs straight out of it: **XY** along +Z, **XZ** along −Y or **YZ** alo
 - An edge or corner uses the flat face beside it that faces up most. Pick another face beside it as well to use that one.
 
 **Frame group**, at the top of the panel, puts everything that Create makes in one [group](#frame-groups). For a **New group**, type its name in *Group name*,
-or leave that empty to have it numbered.
+or leave that empty to have it numbered. Choosing a group you have already [lists its extrusions](#changing-extrusions), with whatever you had picked added to them.
 
-## Changing an extrusion
+## Changing extrusions
 
-Click an extrusion, in the model or under Bodies, whether it's in a group or not: the panel opens on it, if it isn't open yet, with its profile,
-measurements and placement. (With several selected, or a PhysCAD tool in use, it doesn't.) The model previews each change and **Update** keeps it.
-Click another extrusion to change that one, or **New frame** to go back to making new ones, starting on what you had clicked.
+Choose a group under *Frame group*, or click any extrusion in it, in the model or under Bodies: the panel lists all of the group's extrusions under *Geometry*,
+as they were when you made them, each with its own profile, length and orientation. Clicking one opens the panel if it isn't open yet (not with
+several selected, or a PhysCAD tool in use). An extrusion that's in no group is listed by itself.
 
-- *Geometry* shows what it's placed on. Click another sketch line, edge, face or origin plane to place it there instead. To place it on
-  another extrusion, press **+** first, as a click on one would otherwise change that one.
-- *Orientation* turns it and moves its reference point there.
-- In a group, only that extrusion moves: the others stay where they are, and the group holds them all as they then are.
-- One placed on a body, or being put on one, doesn't show its new place until you press **Update**.
-- For one made by an earlier version, the panel works out what it's on. If it can't, *Geometry* says so, and the extrusion stays where it is until you
-  click something to place it on.
+- Click an item in the list, or an extrusion in the model, to show its settings.
+- *Change for* says what a change to the profile, its measurements or its length applies to: **All frames** or **Only this one**. It starts on
+  *Only this one* if their profiles differ. *Orientation* is always each one's own; **Apply to all** gives it to the rest.
+- Click a sketch line, edge, face or origin plane to add a frame there to the group. The **×** takes a new one off again.
+- **Move** places one on something else: the next thing you click, which can be another extrusion. The rest of the group stays where it is. For an extrusion
+  in no group, just click its new place; you only need **Move** to put it on another extrusion.
+- **Update** saves it all, as one step for Undo. Until then the model previews it: the one shown under *Orientation* as it will be, with
+  any new ones, and the others that change drawn over what they are now. Changes not saved are lost when you go on to another group.
+- **New frame** goes back to making new ones.
+- To delete an extrusion, delete it in PhysCAD. To take one out of its group, use the [Frame groups](#frame-groups) panel.
+- For one made by an earlier version, the panel works out what it's on. If it can't, the list says so, and it stays where it is until you move it.
 
 ## Orientation
 
@@ -108,8 +112,8 @@ A group keeps frames together, such as the sides of one table, and they then mov
 a panel that lists every group with its frames, each with its profile and length, and the frames that are in no group.
 
 - To make one, select two or more frames in the model (Ctrl-click for more than one) and press **Group**. Or choose
-  *Frame group* in the Frames panel before **Create**: **New group** puts everything that Create makes in one group, under the name you give it, and an existing
-  group is added to.
+  *Frame group* in the Frames panel before **Create**: **New group** puts everything that Create makes in one group, under the name you give it, and choosing
+  an existing group lists its frames, to change them or add to them.
 - Click a group's name to change it. **Select** selects its frames in the model, **Add selected** adds the selected ones that are in no
   group, **×** takes a frame out, and **Ungroup** takes the group away but keeps its frames.
 - A frame can be in one group only, and a group needs at least two frames.

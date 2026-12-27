@@ -102,6 +102,7 @@ function extrusion(params, api) {
 
 // poses: where to put it, as { o, x, y, z } (its origin and axes in the document); none: at the origin.
 // The panel's preview (draft) is one feature with a body for each thing picked, each with its own length, along and reference.
+// A preview of changes to several extrusions has the others in it as well, each with a whole profile of its own (shape).
 function build(params, api) {
   // A draft with nowhere to go is hidden. A feature must have a body, so it's one too small to see.
   if (params.draft && !params.poses.length) {
@@ -110,10 +111,11 @@ function build(params, api) {
   const poses = params.poses?.length ? params.poses : [null];
   return {
     bodies: poses.map((pose, i) => {
-      const { name, solid } = (params.section ? member : extrusion)({ ...params, length: pose?.length ?? params.length, along: pose?.along ?? params.along, reference: pose?.reference ?? params.reference }, api);
+      const own = pose?.shape ?? { ...params, length: pose?.length ?? params.length, along: pose?.along ?? params.along, reference: pose?.reference ?? params.reference };
+      const { name, solid } = (own.section ? member : extrusion)(own, api), draft = params.draft || !!pose?.shape;
       return {
         id: i ? `extrusion${i + 1}` : "extrusion",
-        name: params.draft ? "Preview" : name,
+        name: draft ? "Preview" : name,
         ...(params.draft ? { color: "#4f9cff" } : {}),
         solid: pose ? { op: "union", solids: [solid], matrix: [...pose.x, 0, ...pose.y, 0, ...pose.z, 0, ...pose.o, 1] } : solid,
       };

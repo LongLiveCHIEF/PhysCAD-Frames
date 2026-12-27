@@ -1,12 +1,12 @@
 // The panel: its own sandboxed page, styled like PhysCAD (<pc-number>'s .value is always mm).
-// It makes a body or a sketch or, once an extrusion is selected (or opened from its timeline tile), changes that one.
+// It makes a body or a sketch or, once a frame group is chosen or an extrusion selected, changes the group's extrusions or that one.
 // build.js is loaded before this, so a sketch gets exactly the outline a body would.
 /// <reference path="./physcad-plugin.d.ts" />
 const $ = (id) => /** @type {any} */ (document.getElementById(id));
 const FIELDS = ["profile", "series", "columns", "rows", "length", "bore", "along"];
 const DEFAULT_BORE = { 20: 4.2, 30: 6.8, 40: 6.8 };
 const make = $("make");
-let feature = null; // the extrusion being changed, as features.get gives it; null: making new ones
+let editing = null; // what is being changed: { group, name, frames }, a frame group or (group: null) one extrusion; null: making new ones
 let making = false; // a new one is being set up: clicking an extrusion places it there, instead of changing that extrusion
 
 let reference = { at: [0, 0], label: "Center" }; // the profile's point that is placed
@@ -63,7 +63,7 @@ async function useSection(id) {
   await changed();
 }
 for (const select of [...LEVELS, $("section")]) {
-  select.addEventListener("change", () => { making ||= !feature; showSections(); loading = useSection($("section").value).catch(fail); });
+  select.addEventListener("change", () => { making ||= !editing; showSections(); loading = useSection($("section").value).catch(fail); });
 }
 
 const read = () => (section ? { section, length: $("length").value, along: $("along").value, reference: reference.at } : {
@@ -77,7 +77,7 @@ const read = () => (section ? { section, length: $("length").value, along: $("al
   reference: reference.at,
 });
 const run = (extra, opts) => physcad.commands.run("aluminumExtrusionGenerator", { ...read(), ...extra }, opts);
-const sketching = () => !feature && $("output").value === "sketch";
+const sketching = () => !editing && $("output").value === "sketch";
 const fail = (e) => physcad.ui.toast(e.message, "error");
 
 // ---- The profile as 2D loops, and the points on it that can be the reference point.
@@ -86,9 +86,9 @@ const curveApi = {
   arc: (a, m, b) => ({ arc: [a, m, b] }),
   polygon: (p) => p.map((a, i) => ({ line: [a, p[(i + 1) % p.length]] })),
 };
-function profileLoops() {
-  if (section) return section.loops;
-  const { solid } = build({ ...read(), length: 1, reference: [0, 0], along: "start" }, curveApi).bodies[0];
+function profileLoops(of = read()) {
+  if (of.section) return of.section.loops;
+  const { solid } = build({ ...of, length: 1, reference: [0, 0], along: "start" }, curveApi).bodies[0];
   return (solid.op === "cut" ? solid.solids : [solid]).map((s) =>
     s.op === "cylinder" ? [{ circle: [s.move[0], s.move[1], s.r] }] : s.profile);
 }
@@ -113,7 +113,7 @@ function boxAround(loop) {
   return [0, 1].map((k) => [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))]);
 }
 const middle = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-function referencePoints(loops) {
+function referencePoints(loops, of = read()) {
   const found = new Map();
   const add = (at, label) => {
     const key = at.map((v) => Math.round(v * 1e4)).join();
@@ -121,8 +121,8 @@ function referencePoints(loops) {
   };
   const box = boxAround(loops[0]), [[x0, x1], [y0, y1]] = box;
   add(box.map(([min, max]) => (min + max) / 2), "Center");
-  if (section) {
-    for (const { at, label } of section.points ?? []) add(at, label);
+  if (of.section) {
+    for (const { at, label } of of.section.points ?? []) add(at, label);
     add([0, 0], "Origin");
     // Rounded corners and round profiles have no point of their own at these.
     for (const x of [x0, x1]) add([x, (y0 + y1) / 2], "Side");
@@ -131,10 +131,10 @@ function referencePoints(loops) {
   }
   for (const [first] of loops) if (first.circle) add(first.circle.slice(0, 2), "Hole center");
   // The middle of each channel's opening, level with the outer face: in the gap, so not on the outline.
-  const { columns = 0, rows = 0, series } = read(), W = columns * series, H = rows * series;
+  const { columns = 0, rows = 0, series } = of, W = columns * series, H = rows * series;
   for (let c = 0; c < columns; c++) for (const y of [-H / 2, H / 2]) add([(c + 0.5) * series - W / 2, y], "Channel center");
   for (let r = 0; r < rows; r++) for (const x of [-W / 2, W / 2]) add([x, (r + 0.5) * series - H / 2], "Channel center");
-  if (!section) for (const loop of loops.slice(1)) {
+  if (!of.section) for (const loop of loops.slice(1)) {
     if (loop[0].line) add([0, 1].map((k) => loop.reduce((sum, c) => sum + c.line[0][k], 0) / loop.length), "Cavity center");
   }
   for (const c of loops.flat()) for (const at of c.line ?? (c.arc ? [c.arc[0], c.arc[2]] : [])) add(at, "Corner");
@@ -158,9 +158,10 @@ function draw() {
   middleOf = [(x0 + x1) / 2, -(y0 + y1) / 2];
   candidates = referencePoints(loops);
   // A point that isn't on the profile any more goes back to its center, for each thing picked too.
-  const onProfile = (r) => candidates.find((c) => samePoint(c.at, r.at) && (c.label === r.label || !r.label)) ?? candidates[0];
+  const onProfile = (r, all = candidates) => all.find((c) => samePoint(c.at, r.at) && (c.label === r.label || !r.label)) ?? all[0];
   reference = onProfile(reference);
-  for (const o of [...orients.values(), ...Object.values(starts)]) o.reference = onProfile(o.reference);
+  if (!editing) for (const o of [...orients.values(), ...Object.values(starts)]) o.reference = onProfile(o.reference);
+  else for (const o of orients.values()) o.reference = onProfile(o.reference, sameShape(o.shape, shapeNow()) ? candidates : referencePoints(profileLoops(o.shape), o.shape));
   near = null;
   const box = svg.getBoundingClientRect();
   if (!box.width) return;
@@ -218,8 +219,8 @@ const pickedSketch = () => picks.find((p) => p.sketch)?.sketch;
 // What a body can be jointed to. Faces picked with points or edges only say which way is out.
 const isPlace = (p) => ["point", "vertex", "edge", "entity"].includes(p.type);
 const isSurface = (p) => p.type === "face" || (p.type === "plane" && /^(XY|XZ|YZ)$/.test(p.plane));
-const pickedPlaces = () => geometry.some(isPlace) ? geometry.filter(isPlace) : geometry;
-const onPicked = () => !!feature || (!sketching() && $("on").value === "picked");
+const pickedPlaces = () => editing ? geometry : geometry.some(isPlace) ? geometry.filter(isPlace) : geometry;
+const onPicked = () => !!editing || (!sketching() && $("on").value === "picked");
 
 // ---- The Geometry list: what a body is placed on. As in PhysCAD's CAM jobs, each thing clicked is added
 // while picking is on (+), and leaves by its x or Clear.
@@ -227,7 +228,10 @@ let geometry = [], home = null; // home: the document it was picked in
 let picking = true, listed = true;
 let active = null; // the key of the one whose orientation shows
 const names = new Map(); // key -> { kind, text, straight }
-const keyOf = (p) => JSON.stringify([p.type, p.sketch, p.id, p.ref?.e, p.ref?.p, p.body, p.face, p.edge, p.plane, p.type === "vertex" && p.at]);
+const keyOf = (p) => JSON.stringify([p.type, p.sketch, p.id, p.ref?.e, p.ref?.p, p.body, p.face, p.edge, p.plane, p.type === "vertex" && p.at, p.frame]);
+// While changing extrusions, each one listed is what it's on with its id as `frame`: two can be on the same thing.
+const bare = ({ frame, ...p }) => p;
+const listedAs = (p) => geometry.find((q) => keyOf(bare(q)) === keyOf(p));
 const lengthText = (mm) => {
   const u = physcad.units(), v = mm / { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 }[u];
   return `${Number(v.toFixed(u === "mm" ? 2 : 4))} ${u}`;
@@ -236,6 +240,7 @@ const KINDS = { line: "Line", arc: "Arc", circle: "Circle" };
 
 // What a pick is called in the list; null: a curve that can't be used.
 async function describe(p) {
+  if (p.type === "unknown") return { kind: "frame", text: `${p.name} \u00b7 not known what it's on` };
   if (p.type === "plane") return { kind: "plane", text: `${p.plane} plane` };
   if (p.sketch) {
     const s = await physcad.commands.run("sketch.get", { sketch: p.sketch });
@@ -266,7 +271,7 @@ async function follow() {
   if (!doc || doc === home) return false;
   const switched = home !== null;
   home = doc;
-  if (feature) leave();
+  if (editing) leave();
   geometry = [];
   names.clear();
   orients.clear();
@@ -289,7 +294,7 @@ function pickLines() {
     try {
       while (again) {
         again = false;
-        const on = onPicked() && picking && !tool && await physcad.ui.workspace() === "model";
+        const on = pickable() && !tool && await physcad.ui.workspace() === "model";
         const was = lines;
         if (on || lines) ({ lines } = await physcad.commands.run("pickLines", { on }));
         if (lines !== was) $("bodyHint").textContent = bodyHint();
@@ -298,12 +303,13 @@ function pickLines() {
     finally { asking = null; }
   })();
 }
-setInterval(() => { if (onPicked() && picking) pickLines(); }, 1000);
+const pickable = () => onPicked() && (editing ? !!placingFor || !editing.group || picking : picking); // whether a click in the model is used
+setInterval(() => { if (pickable()) pickLines(); }, 1000);
 physcad.events.on("workspaceChanged", pickLines);
 setInterval(async () => {
   const doc = (await physcad.document.current().catch(() => null))?.id;
   if (doc && home && doc !== home) return addPicked();
-  if (feature) return checkEdited();
+  if (editing) return checkEdited();
   const before = model;
   if (!before || tool || previewing || working) return;
   const now = await modelNow().catch(() => null);
@@ -317,7 +323,7 @@ setInterval(async () => {
 const isLine = (p) => p.type === "entity" && isStraight(p);
 let before = null;
 function followLines() {
-  if (feature) return;
+  if (editing) return;
   const lines = geometry.some(isLine);
   if (lines && before === null) {
     before = $("lengthFrom").value;
@@ -332,35 +338,66 @@ function followLines() {
 // ---- Each thing picked has an orientation of its own. The controls under Orientation show that of the active one, and
 // change only that. A new one starts as the last one of its sort was left: a sketch line, or anything else.
 const activePick = () => geometry.find((p) => keyOf(p) === active);
-const orientNow = () => ({ direction: $("direction").value, turn: $("turn").value, along: $("along").value, reference });
+const orientNow = () => ({
+  direction: $("direction").value, turn: $("turn").value, along: $("along").value, reference,
+  // Extrusions being changed each have a profile and length of their own too.
+  ...(editing ? { shape: shapeNow(), length: $("length").value, lengthFrom: $("lengthFrom").value } : {}),
+});
+function shapeNow() {
+  const { length, along, reference: _, ...shape } = read();
+  return shape;
+}
+const sameShape = (a, b) => JSON.stringify(a.section ? a.section.id : a) === JSON.stringify(b.section ? b.section.id : b);
 function showOrient(o) {
   for (const f of ["direction", "turn", "along"]) $(f).value = o[f];
+  if (o.shape) {
+    useParams({ ...o.shape, length: o.length });
+    $("lengthFrom").value = o.lengthFrom;
+  }
   reference = o.reference;
 }
 /** Makes one of the list the active one; without one that can be, the last, or what the next pick starts with. */
 function activate(key) {
   const places = onPicked() ? pickedPlaces() : [], p = places.find((q) => keyOf(q) === key) ?? places.at(-1);
   active = p ? keyOf(p) : null;
-  if (onPicked() && (p || !feature)) showOrient(p ? orients.get(active) : starts.other);
+  if (onPicked() && (p || !editing)) showOrient(p ? orients.get(active) : starts.other);
 }
 /** Keeps what the controls say, for what they're showing. */
 function keepOrient() {
   if (!onPicked()) return;
-  const p = activePick(), now = orientNow();
+  const p = activePick();
+  if (editing && !(p && chosen())) return; // a profile is still being chosen
+  const now = orientNow(), was = orients.get(active);
   if (p) orients.set(active, now);
-  if (feature) return;
-  else Object.assign(starts.line, { along: now.along, reference });
+  if (editing) { if (geometry.length > 1 && $("scope").value === "all") shareShape(was, now); return; }
+  Object.assign(starts.line, { along: now.along, reference });
   starts[p && isLine(p) ? "line" : "other"] = { ...now };
 }
+/** Gives the others what was just changed about one's profile or length, and only that. */
+function shareShape(was, now) {
+  const other = now.shape.section?.id !== was.shape.section?.id;
+  for (const [key, o] of orients) {
+    if (key === active) continue;
+    const next = { ...o };
+    if (other) next.shape = now.shape;
+    else if (!now.shape.section && !o.shape.section) {
+      next.shape = { ...o.shape };
+      for (const f of Object.keys(now.shape)) if (now.shape[f] !== was.shape[f]) next.shape[f] = now.shape[f];
+    }
+    for (const f of ["length", "lengthFrom"]) if (now[f] !== was[f]) next[f] = now[f];
+    orients.set(key, next);
+  }
+}
 $("toAll").addEventListener("click", () => {
-  for (const p of pickedPlaces()) orients.set(keyOf(p), orientNow());
+  const { direction, turn, along } = orientNow();
+  for (const p of pickedPlaces()) orients.set(keyOf(p), { ...orients.get(keyOf(p)), direction, turn, along, reference });
   layout();
   preview();
 });
 /** What an item is called: its place in the list tells apart lines of the same length. */
-const nameOf = (p) => feature ? names.get(keyOf(p)).text : `${pickedPlaces().indexOf(p) + 1}. ${names.get(keyOf(p)).text}`;
+const nameOf = (p) => editing && !editing.group ? names.get(keyOf(p)).text : `${pickedPlaces().indexOf(p) + 1}. ${names.get(keyOf(p)).text}`;
 function subject() {
-  if (feature) return feature.name;
+  if (editing && !editing.group) return editing.name;
   if (sketching()) return "";
   if (!onPicked()) return `Origin \u00b7 ${$("bodyPlane").value} plane`;
   const p = activePick();
@@ -368,56 +405,93 @@ function subject() {
 }
 /** Selects a listed item in the model too, to show which one it is. */
 function choose(p) {
+  placingFor = null;
   activate(keyOf(p));
   layout();
   // A PhysCAD tool in use would take it as a pick of its own.
-  if (!tool) physcad.commands.run("selection.set", { items: [p] }, { docId: home }).catch(fail);
+  if (!tool) physcad.commands.run("selection.set", { items: [p.frame ? { type: "body", body: p.frame } : p] }, { docId: home }).catch(fail);
 }
 
-// ---- Changing an extrusion. What it's placed on is then the one thing in the Geometry list: clicking something else in the model
-// puts it there instead, and clicking another extrusion changes that one, unless + is on.
+// ---- Changing the extrusions of a frame group, or one that's in none. The Geometry list has what each is on, as it had when they
+// were made, and what new ones to add to the group go on. Nothing changes in the model until Update.
 let creating = null; // the choices for new ones, put back after
-let kept = ""; // its placement as it is in the model, to tell whether it was changed
-const settings = new Set(); // its settings as read, and those of every preview since: features.get gives those while one shows
-let anything = false; // whether + is on: other extrusions can be picked to place this one on
-const placeKey = () => JSON.stringify([geometry.map((p) => [keyOf(p), { ...orients.get(keyOf(p)), reference: null }]), $("lengthFrom").value]);
-const moved = () => geometry.length > 0 && placeKey() !== kept;
+let placingFor = null; // the key of the one that the next thing clicked is to be under, whatever that is
+const kept = new Map(); // frame -> how it is in the model: { key, orient }
+const settings = new Map(); // frame -> its settings as read and in every preview since, any of which features.list may give
+const plainOrient = ({ reference: { at }, ...o }) => ({ ...o, reference: at });
+const isMoved = (p) => {
+  const was = kept.get(p.frame), now = orients.get(keyOf(p));
+  return p.type !== "unknown" && (!was || was.key !== keyOf(p) || ["direction", "turn", "along", "lengthFrom"].some((f) => was.orient[f] !== now[f]));
+};
+const isChanged = (p) => isMoved(p) || JSON.stringify(kept.get(p.frame).orient) !== JSON.stringify(plainOrient(orients.get(keyOf(p))));
+/** What to change, as framesUpdate takes it. */
+const changes = () => geometry.filter(isChanged).map((p) => {
+  const { shape, length, lengthFrom, along, reference: { at }, direction, turn } = orients.get(keyOf(p)), { beside, frame, ...pick } = p;
+  return {
+    ...shape, length, along, reference: at, ...(frame ? { id: frame } : {}),
+    ...(isMoved(p) ? { picks: [pick, ...(beside ?? [])], direction, turn, matchLength: lengthFrom === "picked" } : {}),
+  };
+});
 /** The extrusion that something selected belongs to, if it's one of this plugin's. */
 async function frameOf(p) {
   const id = p.type === "feature" ? p.id : p.body?.split(/[:.]/)[0];
   return id && !isDraft(p) && (await physcad.features.list()).some((f) => f.id === id && !f.params.draft) ? id : null;
 }
+const readGroups = async () => (await physcad.commands.run("frameGroups", {})).groups;
+/** Loads an extrusion, with the rest of its group. */
 async function editFrame(id) {
+  const group = (await readGroups()).find((g) => g.frames.some((f) => f.id === id));
+  await load(group ?? { id: null, frames: [{ id }] }, id);
+}
+/** Loads a group (as frameGroups gives it), with `id` the active one. What was picked for new ones is added to it. */
+async function load(group, id) {
   await previewing;
-  if (feature) await physcad.features.endPreview();
-  else {
-    if (draftId) await endPreview();
-    creating = { fields: Object.fromEntries(FIELDS.map((f) => [f, $(f).value])), lengthFrom: $("lengthFrom").value, group: LEVELS.map((s) => s.value), section, reference };
+  const pending = editing || !onPicked() ? [] : pickedPlaces().map((p) => [p, names.get(keyOf(p)), orients.get(keyOf(p)), geometry.filter((q) => q.type === "face" && q !== p && q.body === p.body && isPlace(p))]);
+  const shape = chosen() && pending.length ? { shape: shapeNow(), length: $("length").value, lengthFrom: $("lengthFrom").value } : null;
+  if (editing) await physcad.features.endPreview();
+  else if (draftId) await endPreview();
+  const { frames } = await physcad.commands.run("framePlacements", { ids: group.frames.map((f) => f.id) });
+  const found = [];
+  for (const { id: frame, name, params, placed } of frames) {
+    const [pick, ...beside] = placed?.picks ?? [];
+    const about = pick && await describe(pick).catch(() => null); // it may be gone from the model
+    const p = about ? { ...pick, frame, ...(beside.length ? { beside } : {}) } : { type: "unknown", frame, name };
+    found.push([p, about || await describe(p), params, placed]);
   }
-  const info = await physcad.features.get(id), { params } = info;
-  const placed = await physcad.commands.run("framePlacement", { id }), found = [];
-  for (const p of placed?.picks ?? []) {
-    const name = await describe(p).catch(() => null); // it may be gone from the model
-    if (name) found.push([p, name]);
-  }
-  feature = info;
-  settings.clear();
-  settings.add(JSON.stringify(params));
-  anything = false;
-  useParams(params);
-  geometry = []; names.clear(); orients.clear();
-  if (found.length === placed?.picks.length) for (const [p, name] of found) {
+  if (!editing) creating = { fields: Object.fromEntries(FIELDS.map((f) => [f, $(f).value])), lengthFrom: before || $("lengthFrom").value, group: LEVELS.map((s) => s.value), section, reference };
+  editing = { group: group.id, name: group.id ? group.name : frames[0]?.name, frames: frames.map((f) => f.id) };
+  geometry = []; names.clear(); orients.clear(); kept.clear(); settings.clear();
+  placingFor = null;
+  picking = true;
+  for (const [p, about, params, placed] of found) {
+    const { length, along, reference: at = [0, 0], poses, placed: _, ...rest } = params, key = keyOf(p);
+    const orient = { direction: placed?.direction ?? "out", turn: placed?.turn ?? 0, along, reference: { at }, shape: rest, length, lengthFrom: placed?.matchLength ? "picked" : "set" };
     geometry.push(p);
-    names.set(keyOf(p), name);
-    orients.set(keyOf(p), { direction: placed.direction, turn: placed.turn, along: $("along").value, reference });
+    names.set(key, about);
+    showOrient(orient);
+    orients.set(key, orientNow()); // as the controls give it back, so it compares
+    settings.set(p.frame, new Set([JSON.stringify(params)]));
   }
-  $("lengthFrom").value = placed?.matchLength ? "picked" : "set";
-  activate();
-  draw(); // puts the reference point on the profile
-  kept = placeKey();
-  previewed = JSON.stringify([read(), changes()]);
+  const own = orients.get(keyOf(geometry.find((p) => p.frame === id) ?? geometry[0]));
+  const alike = [...orients.values()].every((o) => sameShape(o.shape, own.shape));
+  $("scope").value = alike ? "all" : "one";
+  for (const [{ frame, ...p }, about, orient, beside] of pending) {
+    const q = beside.length ? { ...p, beside } : p;
+    if (listedAs(p)) continue;
+    geometry.push(q);
+    names.set(keyOf(q), about);
+    orients.set(keyOf(q), { ...orient, ...(shape ?? { shape: own.shape, length: own.length, lengthFrom: about.straight ? "picked" : "set" }) });
+  }
+  active = null;
+  activate(keyOf(geometry.find((p) => p.frame === id) ?? geometry[0]));
+  draw(); // puts the reference points on their profiles
+  for (const p of geometry) if (p.frame) kept.set(p.frame, { key: keyOf(p), orient: plainOrient(orients.get(keyOf(p))) });
+  previewed = "";
   unseen = 0;
+  already = pickSet(picks);
+  await showGroups(group.id ?? "");
   layout();
+  preview();
 }
 /** Shows a profile's settings in the controls. */
 function useParams(params) {
@@ -430,77 +504,119 @@ function useParams(params) {
 }
 /** Back to making new ones. */
 function leave() {
-  feature = null;
+  editing = placingFor = null;
   geometry = []; names.clear(); orients.clear();
   active = null;
   ({ section, reference } = creating);
   showSections(creating.group, section?.id);
   show(creating.fields);
   $("lengthFrom").value = creating.lengthFrom;
+  $("group").value = "";
   before = null;
   activate();
 }
-// It may be deleted meanwhile, or changed by Undo.
+async function stopEditing() {
+  await previewing;
+  await physcad.features.endPreview();
+  leave();
+}
+// They may be deleted meanwhile, or changed by Undo.
 async function checkEdited() {
-  const { id } = feature, busyNow = () => working || previewing || feature?.id !== id;
+  const now = editing, busyNow = () => working || previewing || editing !== now;
   if (busyNow()) return;
-  const now = await physcad.features.get(id).catch(() => null);
-  if (busyNow() || (now && settings.has(JSON.stringify(now.params)))) return;
-  adding = adding.then(async () => {
-    if (busyNow()) return;
-    if (now) await editFrame(id);
-    else { await physcad.features.endPreview(); leave(); layout(); }
-  }).catch(fail);
+  const all = await physcad.features.list().catch(() => null);
+  const same = (id) => { const f = all.find((x) => x.id === id); return f && settings.get(id).has(JSON.stringify(f.params)); };
+  if (!all || busyNow() || now.frames.every(same)) return;
+  adding = adding.then(async () => { if (!busyNow()) await reload(); }).catch(fail);
+}
+/** Reads what is being changed again: what wasn't updated yet is lost. */
+async function reload() {
+  const { group, frames } = editing, on = activePick()?.frame, found = group && (await readGroups()).find((g) => g.id === group);
+  const left = (await physcad.features.list()).filter((f) => frames.includes(f.id)).map((f) => f.id);
+  if (found?.frames.length) return load(found, on);
+  if (!group && left.length) return load({ id: null, frames: [{ id: left[0] }] }, left[0]);
+  await stopEditing();
+  layout();
+  await showGroups("");
 }
 $("fresh").addEventListener("click", () => {
   adding = adding.then(async () => {
-    await previewing;
-    await physcad.features.endPreview();
-    leave();
+    await stopEditing();
     making = held = true;
-    already = null;
     layout();
   }).catch(fail);
-  addPicked(); // what was clicked on the extrusion is where the new one goes
 });
 let updating = false; // whether another is wanted once the preview in hand is shown
-let previewed = ""; // what shows in the model: to begin with, the extrusion as it is
-const changes = () => ({ id: feature.id, ...(moved() ? placing() : {}) });
+let previewed = ""; // what shows in the model; "": the extrusions as they are
 function previewEdit() {
-  if (working || make.disabled) return;
+  if (working || !chosen()) return;
   updating = true;
   previewing ??= (async () => {
     await null; // or it would be over before `previewing` is set
     try {
-      while (updating && feature) {
+      while (updating && editing) {
         updating = false;
-        const args = changes(), key = JSON.stringify([read(), args]);
+        const items = changes(), host = activePick()?.frame ?? editing.frames[0], key = items.length ? JSON.stringify([host, items]) : "";
         if (key === previewed) continue;
-        const { shown, unseen: hidden } = await run({ ...args, preview: true }, { docId: home });
-        settings.add(JSON.stringify(shown));
-        unseen = hidden ? 1 : 0;
+        if (!key) { await physcad.features.endPreview(); unseen = 0; }
+        else {
+          const { shown, unseen: hidden } = await physcad.commands.run("framesPreview", { host, items }, { docId: home });
+          settings.get(host)?.add(JSON.stringify(shown));
+          unseen = hidden;
+        }
         previewed = key;
       }
     } catch (e) { await fail(e); }
     finally { previewing = null; layout(); }
   })();
 }
-// Something was clicked while an extrusion is being changed: put it there. A face beside a chosen edge or corner says which way is out.
-async function replace(p) {
-  if (p.body?.split(/[:.]/)[0] === feature.id || !(isPlace(p) || isSurface(p)) || geometry.some((q) => keyOf(q) === keyOf(p))) return;
-  const name = await describe(p);
-  if (!name) return physcad.ui.toast("Of a sketch's curves, only lines, arcs and circles can be picked", "warning");
-  const beside = p.type === "face" && geometry.find((q) => ["edge", "vertex"].includes(q.type) && q.body === p.body);
-  const last = activePick(), line = p.type === "entity" && !!name.straight;
-  geometry = beside ? [beside, p] : [p];
-  names.set(keyOf(p), name);
-  // Along a line it starts flat, at the line's length; off one, it stands out of what it's on.
-  const start = line ? { direction: "flat", turn: 0 } : last && !isLine(last) ? {} : { direction: "out", turn: 0 };
-  if (!beside) orients.set(keyOf(p), { ...orientNow(), ...start });
-  if (line) $("lengthFrom").value = "picked";
-  else if (last && isLine(last)) $("lengthFrom").value = "set";
-  anything = false;
-  activate(keyOf(beside || p));
+// Along a line one starts flat, at the line's length; off one, it stands out of what it's on.
+const startOn = (p, about, last) => p.type === "entity" && about.straight ? { direction: "flat", turn: 0, lengthFrom: "picked" }
+  : last ? { direction: "out", turn: 0, lengthFrom: "set" } : {};
+const notCurve = () => physcad.ui.toast("Of a sketch's curves, only lines, arcs and circles can be picked", "warning");
+/** Puts one that's listed on something else. A face beside the edge or corner it's on says which way is out instead. */
+async function moveTo(old, p) {
+  if (!old || !(isPlace(p) || isSurface(p))) return;
+  if (old.frame && p.body?.split(/[:.]/)[0] === old.frame) return physcad.ui.toast("An extrusion can't be placed on itself", "warning");
+  const about = await describe(p);
+  if (!about) return notCurve();
+  const beside = p.type === "face" && ["edge", "vertex"].includes(old.type) && old.body === p.body;
+  const next = beside ? { ...old, beside: [p] } : { ...p, ...(old.frame ? { frame: old.frame } : {}) }, key = keyOf(old), was = orients.get(key);
+  if (!beside && keyOf(bare(old)) === keyOf(p)) { placingFor = null; return; }
+  const orient = beside ? was : { ...was, ...startOn(p, about, isLine(old)) }, name = beside ? names.get(key) : about;
+  geometry[geometry.indexOf(old)] = next;
+  names.delete(key); orients.delete(key);
+  names.set(keyOf(next), name);
+  orients.set(keyOf(next), orient);
+  if (beside) kept.delete(old.frame); // the same place, another way out: that's a change
+  placingFor = null;
+  active = null;
+  activate(keyOf(next));
+}
+/** Lists something for a new extrusion in the group, like the active one. */
+async function addNew(p) {
+  if (!(isPlace(p) || isSurface(p)) || isDraft(p) || dropped.has(keyOf(p))) return;
+  const have = listedAs(p);
+  if (have) return activate(keyOf(have));
+  const about = await describe(p);
+  if (!about) return notCurve();
+  const like = orients.get(active);
+  geometry.push(p);
+  names.set(keyOf(p), about);
+  orients.set(keyOf(p), { ...like, direction: "out", turn: 0, lengthFrom: "set", ...startOn(p, about, false) });
+  activate(keyOf(p));
+}
+/** What a click in the model does while extrusions are being changed; true: nothing here. */
+async function pickedWhileEditing() {
+  const one = picks.length === 1 ? picks[0] : null;
+  if (placingFor) { if (one) await moveTo(geometry.find((p) => keyOf(p) === placingFor), one); return; }
+  const frame = one && await frameOf(one);
+  if (frame) {
+    const own = geometry.find((p) => p.frame === frame);
+    if (own) activate(keyOf(own));
+    else await editFrame(frame);
+  } else if (!editing.group) { if (one) await moveTo(geometry[0], one); }
+  else if (picking) for (const p of picks) if (!await frameOf(p)) await addNew(p);
 }
 
 let adding = Promise.resolve(); // one at a time, in the order picked
@@ -511,11 +627,16 @@ function addPicked() {
       held = true;
     }
     if (already !== null && pickSet(picks) === already) return;
-    const frame = picks.length === 1 && !(feature ? anything : making || geometry.length) && await frameOf(picks[0]);
-    if (frame) { already = null; if (frame !== feature?.id) await editFrame(frame); return; }
-    if (!onPicked() || !(picking || feature)) return;
+    if (editing) {
+      already = null;
+      if (picks.length < 2) dropped = new Set();
+      return pickedWhileEditing();
+    }
+    // A whole one, picked under Bodies, is nothing to place another on: it's always to be changed.
+    const frame = picks.length === 1 && !geometry.length && (!making || ["body", "feature"].includes(picks[0].type)) && await frameOf(picks[0]);
+    if (frame) return editFrame(frame);
+    if (!onPicked() || !picking) return;
     already = null;
-    if (feature) { for (const p of picks) await replace(p); return; }
     const now = picks.filter((p) => (isPlace(p) || isSurface(p)) && !isDraft(p));
     dropped = new Set(picks.length > 1 ? now.map(keyOf).filter((key) => dropped.has(key)) : []);
     const have = new Set([...geometry.map(keyOf), ...dropped]), fresh = now.filter((p) => !have.has(keyOf(p)));
@@ -593,7 +714,7 @@ async function endPreview() {
   unseen = 0;
 }
 function preview(again = false) {
-  if (feature) return previewEdit();
+  if (editing) return previewEdit();
   if (working) return;
   if (again) showing = null;
   stale = true;
@@ -628,14 +749,17 @@ function preview(again = false) {
 }
 function showGeometry() {
   $("geometry").hidden = !onPicked();
-  $("pick").setAttribute("aria-pressed", String(feature ? anything : picking));
-  $("pick").title = feature ? "Pick on another extrusion: the next thing clicked is what this one is placed on" : "Pick geometry: click it in the model to add it";
-  $("clear").hidden = !!feature;
-  $("clear").disabled = $("count").disabled = !geometry.length;
+  $("pick").setAttribute("aria-pressed", String(picking));
+  const single = !!editing && !editing.group, fresh = geometry.filter((p) => !p.frame);
+  $("pick").hidden = single;
+  $("clear").hidden = !!editing && !fresh.length;
+  $("clear").title = editing ? "Take the new ones off the list" : "";
+  $("count").disabled = !geometry.length;
+  $("clear").disabled = !fresh.length;
   const counts = new Map();
   for (const p of geometry) { const { kind } = names.get(keyOf(p)); counts.set(kind, (counts.get(kind) ?? 0) + 1); }
   const [text, toggle] = $("count").children;
-  text.textContent = [...counts].map(([kind, n]) => `${n} ${kind}${n > 1 ? "s" : ""}`).join(", ") || (feature ? "Not known: click what to place it on" : picking ? "Nothing picked" : "Picking is off: press + to pick");
+  text.textContent = [...counts].map(([kind, n]) => `${n} ${kind}${n > 1 ? "s" : ""}`).join(", ") || (picking ? "Nothing picked" : "Picking is off: press + to pick");
   toggle.textContent = geometry.length ? listed ? " \u00b7 hide the list" : " \u00b7 show the list" : "";
   $("count").setAttribute("aria-expanded", String(listed));
   $("picked").hidden = !listed || !geometry.length;
@@ -656,21 +780,35 @@ function showGeometry() {
     x.title = "Remove";
     x.setAttribute("aria-label", `Remove ${label.textContent}`);
     x.addEventListener("click", () => remove([p]));
-    x.hidden = !!feature; // it's always on something: another pick takes its place
-    row.append(label, x);
+    row.append(label);
+    if (editing) {
+      const move = document.createElement("button"), on = keyOf(p) === placingFor;
+      move.textContent = "Move";
+      move.title = on ? "Leave it where it is" : "Place it on something else: the next thing clicked, another extrusion too";
+      move.setAttribute("aria-label", `Move ${label.textContent}`);
+      move.setAttribute("aria-pressed", String(on));
+      move.addEventListener("click", () => { placingFor = on ? null : keyOf(p); activate(keyOf(p)); already = pickSet(picks); layout(); pickLines(); });
+      row.append(move);
+    }
+    if (!p.frame) row.append(x); // one in the model is deleted there, not here
     return row;
   }));
   $("picked").querySelectorAll("button")[focused]?.focus(); // the rows are made anew, so the keyboard would lose its place
 }
-$("pick").addEventListener("click", () => { if (feature) { anything = !anything; return layout(); } picking = !picking; already = null; layout(); pickLines(); if (picking) addPicked(); });
-$("clear").addEventListener("click", () => remove(geometry));
+$("pick").addEventListener("click", () => { picking = !picking; placingFor = null; already = editing ? pickSet(picks) : null; layout(); pickLines(); if (picking) addPicked(); });
+$("clear").addEventListener("click", () => remove(geometry.filter((p) => !p.frame)));
 $("count").addEventListener("click", () => { listed = !listed; layout(); });
 const isStraight = (p) => !!names.get(keyOf(p)).straight;
 const RUNS = { XY: "+Z", XZ: "\u2212Y", YZ: "+X" }; // out of each origin plane
 function bodyHint() {
-  if (feature) return (anything ? "Click what to place it on. Other extrusions can be clicked too."
-    : "Click a sketch line, edge, face or origin plane to place it there instead. To place it on another extrusion, press + first.")
-    + (unseen ? " The new place can't be previewed, but Update puts it there." : "");
+  if (editing) {
+    const more = changes().some((c) => c.id && c.id !== activePick()?.frame);
+    return (placingFor ? `Click what to place ${nameOf(geometry.find((p) => keyOf(p) === placingFor))} on: a sketch line, edge, face or origin plane, another extrusion's too.`
+      : !editing.group ? "Click a sketch line, edge, face or origin plane to place it there instead. To place it on another extrusion, press Move first."
+        : `Click one in the list or the model to change it. ${picking ? "Click a sketch line, edge, face or origin plane to add a frame there to the group." : "Press + to add frames to the group."} Update saves it all.`)
+      + (more ? " Until then the others that change show over what they are now." : "")
+      + (unseen ? " Not every new place can be previewed, but Update puts them there." : "");
+  }
   if (!onPicked()) return `The profile is on the ${$("bodyPlane").value} plane with its reference point on the origin, the length along ${RUNS[$("bodyPlane").value]}.`;
   const n = pickedPlaces().length;
   if (!n && lines) return "Click a line of a sketch or an edge of a body. The sketch doesn't have to be open. To pick a face or a plane, set PhysCAD's selection filter to all.";
@@ -681,7 +819,7 @@ function bodyHint() {
     + (geometry.some((p) => p.type === "vertex" || p.type === "edge") && !geometry.some(isSurface) ? " Pick a face beside it too to choose which way is out." : "");
 }
 function orientHint() {
-  if (feature && !geometry.length) return "The reference point stays where it is; the extrusion moves around it.";
+  if (editing && activePick()?.type === "unknown") return "The reference point stays where it is; the extrusion moves around it.";
   const p = onPicked() && activePick();
   return p && isStraight(p) && $("direction").value !== "flat" ? "Choose Flat to run it along the line or edge." : "";
 }
@@ -689,24 +827,27 @@ function orientHint() {
 function layout() {
   for (const row of document.querySelectorAll(".slotted")) row.hidden = !!section;
   const sketch = sketching(), existing = $("target").value === "existing";
-  $("outputRow").hidden = !!feature;
+  $("outputRow").hidden = !!editing;
   $("details").hidden = $("orientation").hidden = !chosen();
   // With every length taken from what's picked, there's none to set; lying along it, no end to choose either.
-  const matched = onPicked() && $("lengthFrom").value === "picked" && geometry.length > 0 && pickedPlaces().every(isStraight);
+  const unknown = !!editing && activePick()?.type === "unknown";
+  const matched = onPicked() && $("lengthFrom").value === "picked" && geometry.length > 0 && (editing ? [activePick()] : pickedPlaces()).every(isStraight);
   const p = onPicked() ? activePick() : null;
   const spans = !!p && $("lengthFrom").value === "picked" && isStraight(p) && $("direction").value === "flat";
   $("lengthRow").hidden = sketch || matched;
-  $("lengthFromRow").hidden = !onPicked() || (!!feature && !geometry.length);
+  $("lengthFromRow").hidden = !onPicked() || unknown;
   $("alongRow").hidden = sketch || spans;
   $("sketchOptions").hidden = !sketch;
-  $("placement").hidden = sketch || !!feature;
+  $("placement").hidden = sketch || (!!editing && !editing.group);
+  $("onRow").hidden = !!editing;
+  $("scopeRow").hidden = !editing || geometry.length < 2;
   $("bodyOptions").hidden = sketch;
-  $("editing").hidden = !feature;
-  $("editing").firstElementChild.textContent = feature ? `Editing ${feature.name}` : "";
+  $("editing").hidden = !editing;
+  $("editing").firstElementChild.textContent = editing ? `Editing ${editing.name}` : "";
   $("groupNameRow").hidden = $("group").value !== "new";
-  $("bodyPlaneRow").hidden = !!feature || onPicked();
+  $("bodyPlaneRow").hidden = onPicked();
   showGeometry();
-  $("directionRow").hidden = $("turnRow").hidden = !onPicked() || (!!feature && !geometry.length);
+  $("directionRow").hidden = $("turnRow").hidden = !onPicked() || unknown;
   $("bodyHint").textContent = bodyHint();
   $("orientHint").textContent = orientHint();
   $("subject").textContent = $("subject").title = subject();
@@ -714,8 +855,8 @@ function layout() {
   $("planeRow").hidden = existing;
   const points = pickedPoints().length;
   $("openSketch").hidden = !(sketch && existing && !points && pickedSketch());
-  make.textContent = feature ? "Update" : !sketch ? "Create" : existing ? "Insert" : "Create sketch";
-  make.disabled = !chosen() || (feature ? false : onPicked() ? !pickedPlaces().length : sketch && (existing ? !points : $("plane").value === "pick" && !pickedPlane()));
+  make.textContent = editing ? "Update" : !sketch ? "Create" : existing ? "Insert" : "Create sketch";
+  make.disabled = !chosen() || (editing ? !geometry.some(isChanged) : onPicked() ? !pickedPlaces().length : sketch && (existing ? !points : $("plane").value === "pick" && !pickedPlane()));
   $("placeHint").textContent = existing
     ? points ? `${points} sketch point${points > 1 ? "s" : ""} picked: one profile goes on each.`
       : "In an open sketch, pick the points to place the profile on (Ctrl-click for more than one)."
@@ -735,11 +876,27 @@ function picked(list) {
 physcad.events.on("selectionChanged", (e) => picked(e.picks));
 
 // ---- The frame group new bodies go in. The groups can change elsewhere, so they're read again when the pointer comes here.
-$("group").addEventListener("change", () => { layout(); if ($("group").value === "new") $("groupName").focus(); });
+$("group").addEventListener("change", () => {
+  const value = $("group").value;
+  adding = adding.then(async () => {
+    if (value && value !== "new") {
+      await follow(); // in this document
+      const group = (await readGroups()).find((g) => g.id === value);
+      if (group?.frames.length) return load(group);
+      await physcad.ui.toast("That frame group has no frames any more", "warning");
+      return showGroups("");
+    }
+    if (editing) { await stopEditing(); making = held = true; $("group").value = value; }
+    layout();
+    if (value === "new") $("groupName").focus();
+  }).catch(fail);
+});
 async function showGroups(chosen = $("group").value) {
-  if (feature) return;
   const { groups } = await physcad.commands.run("frameGroups", {});
   const values = [["", "None"], ["new", "New group"], ...groups.map((g) => [g.id, g.name])];
+  // Changed in the Frame groups panel, say: read again, unless that would lose changes not saved yet.
+  const now = editing?.group && chosen === editing.group && !working && groups.find((g) => g.id === chosen);
+  if (now && String(now.frames.map((f) => f.id)) !== String(editing.frames) && !geometry.some(isChanged)) adding = adding.then(reload).catch(fail);
   if (JSON.stringify(values) === showGroups.last && chosen === $("group").value) return; // it may be open
   showGroups.last = JSON.stringify(values);
   $("group").replaceChildren(...values.map(([value, text]) => new Option(text, value)));
@@ -756,7 +913,8 @@ async function create(place, opts) {
   const made = await run({ ...place, ...(group ? { group } : {}), ...(group === "new" && groupName ? { groupName } : {}) }, opts);
   if (group === "new" && !made.group) await physcad.ui.toast("A group needs at least two frames, so this one isn't in a group", "warning");
   if (made.group) $("groupName").value = "";
-  await showGroups(made.group ?? group);
+  await showGroups("");
+  return made.group;
 }
 
 async function insert() {
@@ -787,6 +945,7 @@ async function busy(work) {
 
 async function changed() {
   held = false;
+  if (editing) keepOrient();
   layout();
   preview();
 }
@@ -797,31 +956,35 @@ for (const f of ["direction", "turn"]) $(f).addEventListener("change", () => {
   keepOrient();
   layout();
   preview();
-  physcad.storage.set(f, starts.other[f]);
+  if (!editing) physcad.storage.set(f, starts.other[f]);
 });
 const CHOICES = ["output", "target", "plane", "on", "bodyPlane", "lengthFrom"];
 for (const f of CHOICES) {
-  $(f).addEventListener("change", () => { held = false; if (before && f === "lengthFrom") before = ""; if (f === "on" && onPicked()) picking = true; if (f === "on" || f === "output") activate(active); layout(); pickLines(); if (f === "on" || f === "output") addPicked(); else preview(); if (!feature) physcad.storage.set(f, $(f).value); });
+  $(f).addEventListener("change", () => { held = false; if (before && f === "lengthFrom") before = ""; if (f === "on" && onPicked()) picking = true; if (f === "on" || f === "output") activate(active); if (editing) keepOrient(); layout(); pickLines(); if (f === "on" || f === "output") addPicked(); else preview(); if (!editing) physcad.storage.set(f, $(f).value); });
 }
 make.addEventListener("click", () => busy(async () => {
   await adding;
   await loading;
   if (sketching()) return insert();
-  if (feature) return update();
+  if (editing) return update();
   if (onPicked() && (await physcad.document.current()).id !== home) { addPicked(); throw new Error("The geometry was picked in another document: pick it again"); }
   // The draft goes first, in a step of its own: undoing the extrusions mustn't bring it back.
   if (draftId) await endPreview();
-  if (onPicked()) await create(placing(), { docId: home }); // the picks are that document's
+  let group;
+  if (onPicked()) group = await create(placing(), { docId: home }); // the picks are that document's
   // XY is how an extrusion is built, so needs no placing.
-  else { await create($("bodyPlane").value === "XY" ? {} : onOrigin()); held = true; }
+  else { group = await create($("bodyPlane").value === "XY" ? {} : onOrigin()); held = true; }
   if (onPicked()) { picks = []; remove(geometry); } // so a second click doesn't put another in the same place
   making = false; // clicking one just made changes it
+  const made = group && (await readGroups()).find((g) => g.id === group);
+  if (made) await load(made); // its frames stay listed, to be changed or added to
 }));
 async function update() {
-  const { id } = feature;
-  await run(changes(), { docId: home });
-  if (id === physcad.panel.feature?.id) await physcad.panel.close(); // opened from its tile, only for this
-  else await editFrame(id);
+  const on = activePick(), { group } = editing;
+  const { ids } = await physcad.commands.run("framesUpdate", { items: changes(), ...(group ? { group } : {}) }, { docId: home }).catch((e) => { previewed = "?"; throw e; }); // it took the preview away
+  if (!group && editing.frames[0] === physcad.panel.feature?.id) return physcad.panel.close(); // opened from its tile, only for this
+  const fresh = geometry.filter((p) => !p.frame).indexOf(on);
+  await load(group ? (await readGroups()).find((g) => g.id === group) : { id: null, frames: [{ id: editing.frames[0] }] }, on?.frame ?? ids[fresh]);
 }
 $("openSketch").addEventListener("click", () => physcad.commands.run("sketch.edit", { id: pickedSketch() }).catch(fail));
 
@@ -841,11 +1004,10 @@ $("openSketch").addEventListener("click", () => physcad.commands.run("sketch.edi
   const id = physcad.panel.feature?.id ?? (await physcad.commands.run("frameToEdit", {}))?.id;
   if (id) {
     await follow();
-    already = pickSet(picks);
     await (adding = adding.then(() => editFrame(id)));
   }
   layout();
-  await showGroups();
+  if (!editing) await showGroups();
   pickLines();
   addPicked();
 })().catch(fail);

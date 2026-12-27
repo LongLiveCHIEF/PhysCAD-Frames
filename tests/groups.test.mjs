@@ -3,9 +3,10 @@ import { beforeEach, test } from "node:test";
 import { load, plain } from "./load.mjs";
 
 // A stand-in for PhysCAD's Rigid Groups and the folders of its browser's Other tab.
-let commands, features, bodies, components, groups, folders, next;
+let commands, features, bodies, components, groups, folders, next, order; // order: a timeline other than the groups alone
 const answers = {
   "material.set": () => {},
+  "timeline.move": ({ id, index }) => { order.splice(order.indexOf(id), 1); order.splice(index, 0, id); },
   "timeline.delete": ({ id }) => { features.delete(id); bodies.delete(id); },
   "assembly.rigidGroup": ({ bodies: held, name, tag }) => { const id = `g${next++}`; groups.set(id, { id, name, tag, group: true, members: { bodies: held } }); return { id }; },
   "assembly.editRigidGroup": ({ id, bodies: held, components: whole }) => { groups.get(id).members = { bodies: held, components: whole }; },
@@ -17,14 +18,14 @@ const answers = {
 };
 const addBody = (id, component = "c0") => bodies.set(id, { id, name: `Body of ${id}`, component });
 beforeEach(() => {
-  commands = {}; features = new Map(); bodies = new Map(); groups = new Map(); folders = []; next = 1;
+  commands = {}; features = new Map(); bodies = new Map(); groups = new Map(); folders = []; next = 1; order = null;
   components = [{ id: "root", parent: null }, { id: "c0", parent: "root" }];
   load("main.js", {
     setInterval: () => 1, clearInterval() {},
     physcad: {
       tx: (text, ...args) => text.replace(/\{(\d+)\}/g, (_, i) => args[i]),
       commands: { register: (def) => { commands[def.id] = def; }, run: async (id, args) => plain(answers[id](plain(args)) ?? null) },
-      model: { document: async () => plain({ bodies: [...bodies.values()], components, timeline: [...groups.values()] }) },
+      model: { document: async () => plain({ bodies: [...bodies.values()], components, timeline: order ? order.map((id) => groups.get(id) ?? { id }) : [...groups.values()] }) },
       features: {
         add: async (kind, params) => { const id = `f${next++}`; features.set(id, { id, name: `Frame ${id}`, params: plain(params) }); addBody(id); return id; },
         get: async (id) => ({ ...features.get(id), error: null }),
@@ -85,6 +86,16 @@ test("parts that aren't frames stay in a group that is changed", async () => {
   assert.deepEqual(group.frames.map((f) => [f.id, !!f.fixed]), [["a", false], ["b", false], ["d", true]]);
   await run("frameGroupChange", { id, add: ["c"] });
   assert.deepEqual(groups.get(id).members, { bodies: ["a", "b", "box", "c"], components: ["c1"] });
+});
+
+test("a group moves behind a frame made after it that is added to it", async () => {
+  frames("a", "b", "c", "d");
+  const { id } = await run("frameGroupCreate", { frames: ["a", "b"] });
+  order = ["a", "b", "c", id, "d"];
+  await run("frameGroupChange", { id, add: ["c"] });
+  assert.deepEqual(order, ["a", "b", "c", id, "d"]);
+  await run("frameGroupChange", { id, add: ["d"] });
+  assert.deepEqual(order, ["a", "b", "c", "d", id]);
 });
 
 test("a group is repaired after one of its frames is deleted", async () => {

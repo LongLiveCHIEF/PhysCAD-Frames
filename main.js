@@ -378,8 +378,19 @@ async function regrouped(id, features, back, change) {
   }
 }
 
+async function deleteFrame(id) {
+  const joint = jointOf((await readDocument()).features, id);
+  for (const gone of joint ? [joint.id, id] : [id]) await physcad.commands.run("timeline.delete", { id: gone });
+}
+async function onlyPlace(params, args) {
+  if (args.picks.some((p) => p.body && featureOf(p.body) === args.id)) throw new Error(physcad.tx("An extrusion can't be placed on itself"));
+  const [place, more] = await placements(params, args);
+  if (more) throw new Error(physcad.tx("One extrusion can only be placed on one thing"));
+  return place;
+}
+
 async function changeFrame(params, args) {
-  const { id, picks, preview } = args, { features } = await readDocument();
+  const { id, picks } = args, { features } = await readDocument();
   // As it is in the document: features.get gives a preview's settings while one shows.
   const old = features.find((f) => f.id === id)?.params;
   if (!old) throw new Error(physcad.tx("That extrusion isn't in the model any more"));
@@ -387,19 +398,10 @@ async function changeFrame(params, args) {
   const stays = Object.fromEntries(["poses", "placed"].filter((k) => old[k]).map((k) => [k, old[k]]));
   if (!picks) {
     const kept = { ...params, ...stays };
-    await physcad.features.update(id, kept, ...(preview ? [{ preview: true }] : []));
-    return preview ? { ...kept, shown: kept } : kept;
+    await physcad.features.update(id, kept);
+    return kept;
   }
-  if (picks.some((p) => p.body && featureOf(p.body) === id)) throw new Error(physcad.tx("An extrusion can't be placed on itself"));
-  const [{ target, own }, more] = await placements(params, args);
-  if (more) throw new Error(physcad.tx("One extrusion can only be placed on one thing"));
-  const joint = jointOf(features, id), pose = poseOn(target);
-  if (preview) {
-    // Its joint would move the preview along, so then only the profile shows.
-    const seen = !joint && !!pose, shown = { ...own, ...stays, ...(seen ? { poses: [pose] } : {}) };
-    await physcad.features.update(id, shown, { preview: true });
-    return { ...own, shown, unseen: !seen };
-  }
+  const { target, own } = await onlyPlace(params, args), joint = jointOf(features, id), pose = poseOn(target);
   const back = [];
   const move = async (group) => { // group: where the first group it's in is in the timeline
     back.push(() => physcad.features.update(id, old));
@@ -437,12 +439,83 @@ async function changeFrame(params, args) {
   return own;
 }
 
+// ---- Previewing changes to several at once. PhysCAD previews a change to one feature at a time, so that one, `host`, shows the
+// others that change as bodies of its own, over what they are now. Its joint, if it has one, moves only its first body: that one's placed from there.
+const HOME = { o: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+const within = ({ o, x, y, z }, pose) => {
+  const turned = (v) => [x, y, z].map((axis) => dot(axis, v));
+  return { o: turned(minus(pose.o, o)), x: turned(pose.x), y: turned(pose.y), z: turned(pose.z) };
+};
+async function previewFrames(host, items) {
+  const { features } = await readDocument();
+  /** Where an extrusion is now; null: not known. */
+  const whereNow = async (id) => {
+    const f = features.find((x) => x.id === id);
+    if (!f) throw new Error(physcad.tx("That extrusion isn't in the model any more"));
+    if (!jointOf(features, id)) return f.params.poses?.[0] ?? HOME;
+    const placed = await placementOf(id, features), [on] = placed ? await placements(checked(f.params), placed).catch(() => []) : [];
+    return on ? poseOn(on.target) : null;
+  };
+  const shapes = await Promise.all(items.map(async (item) => {
+    const args = await withSection(item), params = checked(args);
+    if (!args.picks) return { id: args.id, own: params, pose: await whereNow(args.id) };
+    const { target, own } = await onlyPlace(params, args);
+    return { id: args.id, own, pose: poseOn(target), moved: true };
+  }));
+  const old = features.find((f) => f.id === host)?.params, from = await whereNow(host), joint = jointOf(features, host);
+  const main = shapes.find((s) => s.id === host) ?? { own: checked(old) }, others = shapes.filter((s) => s !== main);
+  const place = !main.moved || !main.pose ? null : !joint ? main.pose : from && within(from, main.pose);
+  const extras = others.filter((s) => s.pose).map(({ own, pose }) => {
+    const { placed, ...shape } = own;
+    return { ...pose, shape };
+  });
+  const { placed, ...own } = main.own;
+  const poses = place || extras.length ? [place ?? old.poses?.[0] ?? HOME, ...extras] : old.poses;
+  const shown = { ...own, ...(poses ? { poses } : {}), ...(old.placed ? { placed: old.placed } : {}) };
+  await physcad.features.update(host, shown, { preview: true });
+  return { shown, unseen: others.length - extras.length + (main.moved && !place ? 1 : 0) };
+}
+physcad.commands.register({
+  id: "framesPreview",
+  title: "Preview Frame Changes",
+  description: "Used by the panel: show what framesUpdate would make of these items, as a preview of the extrusion `host`.",
+  params: { type: "object", properties: { host: { type: "string" }, items: { type: "array", items: { type: "object" } } }, required: ["host", "items"] },
+  run: ({ host, items }) => previewFrames(host, items),
+});
+physcad.commands.register({
+  id: "framesUpdate",
+  title: "Change Frames",
+  description: "Change several extrusions, and add new ones to their group, as one undo step. Each item is as aluminumExtrusionGenerator takes it: with an id it changes that extrusion, without one it's placed on its picks.",
+  params: {
+    type: "object",
+    properties: { items: { type: "array", items: { type: "object" } }, group: { type: "string", description: "The frame group (an id from frameGroups) new ones go in" } },
+    required: ["items"],
+  },
+  run: async ({ items, group }) => {
+    const all = await Promise.all(items.map(withSection)), params = all.map(checked), ids = []; // nothing is changed if one is wrong
+    if (group) groupById((await readGroups()).groups, group);
+    for (const [i, item] of all.entries()) if (item.picks) await (item.id ? onlyPlace : placements)(params[i], item);
+    await physcad.features.endPreview();
+    try {
+      for (const [i, item] of all.entries()) {
+        if (item.id) await changeFrame(params[i], item);
+        else ids.push(...await place(params[i], item));
+      }
+      if (group && ids.length) await changeGroup(group, { add: ids });
+    } catch (e) {
+      // New ones are made again when it's tried again.
+      for (const id of ids) await deleteFrame(id).catch(() => {});
+      throw e;
+    }
+    return { ids };
+  },
+});
+
 // What an extrusion is placed on: { picks, direction, turn, matchLength }. One made before that was kept with it is looked up: an
 // origin plane or a sketch's curve that puts it just where it is, or the face its joint holds it to. null: not known.
-async function placementOf(id) {
-  const { params } = await physcad.features.get(id);
+async function placementOf(id, features) {
+  const { params } = features.find((f) => f.id === id), joint = jointOf(features, id);
   if (params.placed) return params.placed;
-  const { features } = await readDocument(), joint = jointOf(features, id);
   if (joint) {
     const { face, edge, at } = joint.b ?? {}, { z } = joint.a.frame;
     if (at !== "face" || !face || edge || joint.offset?.some(Boolean)) return null;
@@ -465,11 +538,15 @@ async function placementOf(id) {
   return null;
 }
 physcad.commands.register({
-  id: "framePlacement",
-  title: "Frame Placement",
-  description: "What an extrusion is placed on: { picks, direction, turn, matchLength } as for aluminumExtrusionGenerator, or null if that isn't known.",
-  params: { type: "object", properties: { id: { type: "string", description: "The extrusion's feature id" } }, required: ["id"] },
-  run: ({ id }) => placementOf(id),
+  id: "framePlacements",
+  title: "Frame Placements",
+  description: "Extrusions with their settings and what each is placed on: { id, name, params, placed }. placed is { picks, direction, turn, matchLength } as for aluminumExtrusionGenerator, or null if that isn't known.",
+  params: { type: "object", properties: { ids: { type: "array", items: { type: "string" }, description: "The extrusions' feature ids" } }, required: ["ids"] },
+  run: async ({ ids }) => {
+    const { features } = await readDocument(), frames = [];
+    for (const f of ids.map((id) => features.find((x) => x.id === id))) if (f) frames.push({ id: f.id, name: f.name, params: f.params, placed: await placementOf(f.id, features) });
+    return { frames };
+  },
 });
 
 // ---- The panel's preview: a draft feature, changed with previews that Undo doesn't see, and undone when
@@ -720,8 +797,11 @@ physcad.commands.register({
   run: (given) => inTurn(async () => {
     const args = await withSection(given), params = checked(args);
     if (args.id) {
+      if (args.preview) {
+        await previewFrames(args.id, [args]);
+        return { id: args.id, ...params };
+      }
       const changed = await changeFrame(params, args);
-      if (args.preview) return { id: args.id, ...changed };
       const { error } = await physcad.features.get(args.id);
       if (error) throw new Error(error);
       const { poses, placed, ...last } = changed;
@@ -886,7 +966,11 @@ async function changeGroup(id, { name, add = [], remove = [] }) {
   if (remove.some((b) => !group.bodies.includes(b))) throw new Error(physcad.tx("That frame isn't in {0} by itself", group.name));
   if (add.length || remove.length || group.missing) {
     if (bodies.length + group.components.length < 2) throw new Error(physcad.tx("A group needs at least two frames: ungroup it instead"));
+    // A group only finds what's before it in the timeline.
+    const { timeline } = await physcad.model.document(), at = (f) => timeline.findIndex((x) => x.id === f);
+    if (add.some((b) => at(featureOf(b)) > at(id))) await physcad.commands.run("timeline.move", { id, index: timeline.length - 1 });
     await physcad.commands.run("assembly.editRigidGroup", { id, bodies, components: group.components });
+    await checkFeature(id);
   }
   if (name?.trim() && name.trim() !== group.name) await physcad.commands.run("feature.rename", { id, name: name.trim() });
   return id;
