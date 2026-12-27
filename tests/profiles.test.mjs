@@ -8,12 +8,15 @@ const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url));
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
 function plugin({ materials = ["aluminum-6061", "steel-1018", "pvc"] } = {}) {
-  const commands = {}, features = {}, log = [], toasts = [];
+  const commands = {}, features = {}, stored = {}, log = [], toasts = [];
   const physcad = {
     tx: (text, ...args) => text.replace(/\{(\d)\}/g, (_, i) => args[i]),
     plugin: { file: async (name) => new Uint8Array(read(name)) },
     events: { on() {} },
-    storage: { set: async () => true },
+    storage: {
+      get: async (key) => (key in stored ? JSON.parse(stored[key]) : null),
+      set: async (key, value) => { stored[key] = JSON.stringify(value); return true; },
+    },
     ui: { addToolbarButton() {}, toast: async (text) => toasts.push(text) },
     commands: {
       register: (def) => { commands[def.id] = def; },
@@ -142,4 +145,27 @@ test("T-slot and V-slot extrusions are made as before", async () => {
   assert.equal(build(features.f1.params).bodies[0].name, "T-slot extrusion 40x20x100");
   await assert.rejects(run("aluminumExtrusionGenerator", { reference: [11, 0] }), /reference point/);
   await run("aluminumExtrusionGenerator", { profile: "v", reference: [-10, 10] });
+});
+
+test("a profile from a sketch keeps its construction geometry, any point of which can be the reference point", async () => {
+  const { run, features, log } = plugin();
+  const section = {
+    format: 1, id: "sketch:f1", name: "Angle", loops: [api.polygon([[0, 0], [30, 0], [0, 30]])], material: "pvc",
+    points: [{ at: [60, 0], label: "Sketch point 1" }], guides: [{ line: [[0, 0], [-50, 0]] }, { circle: [0, 80, 5] }, { through: [[0, 0], [0, -40], [5, -45]] }],
+  };
+  for (const reference of [[60, 0], [-50, 0], [0, 80], [5, -45]]) await run("aluminumExtrusionGenerator", { section, reference });
+  assert.deepEqual(features.f1.params.section, { ...section, group: [] });
+  assert.deepEqual(build(features.f1.params).bodies[0].solid.move, [-5, 45, 0]);
+  assert.equal(log.at(-1)[1].material, "pvc");
+  await assert.rejects(run("aluminumExtrusionGenerator", { section, reference: [61, 0] }), /reference point/);
+  for (const guides of [{}, [null], [{ line: [[0, 0]] }], [{ circle: [0, 0] }], [{ through: [[0, null], [1, 1]] }]]) {
+    await assert.rejects(run("aluminumExtrusionGenerator", { section: { ...section, guides } }), /construction/);
+  }
+});
+
+test("no profiles are kept or shared: only the standard ones are listed, and files aren't asked for", async () => {
+  const { run } = plugin();
+  assert.deepEqual([...new Set((await run("frameProfiles")).map((p) => p.group[0]))], ["AISC", "ANSI / ASTM", "ISO / EN", "AS/NZS"]);
+  await assert.rejects(run("saveFrameProfile", {}));
+  assert.ok(!JSON.parse(read("plugin.json")).permissions.includes("files"));
 });

@@ -1,6 +1,6 @@
 // The panel: its own sandboxed page, styled like PhysCAD (<pc-number>'s .value is always mm).
 // It makes a body or a sketch or, once a frame group is chosen or an extrusion selected, changes the group's extrusions or that one.
-// build.js is loaded before this, so a sketch gets exactly the outline a body would.
+// build.js is loaded before this, so a sketch gets exactly the outline a body would, and sketch.js, which reads a profile out of one.
 /// <reference path="./physcad-plugin.d.ts" />
 const $ = (id) => /** @type {any} */ (document.getElementById(id));
 const FIELDS = ["profile", "series", "columns", "rows", "length", "bore", "along"];
@@ -21,15 +21,18 @@ let picks = []; // what is selected in PhysCAD now
 
 const show = (params) => { for (const f of FIELDS) if (params?.[f] != null) $(f).value = params[f]; };
 // ---- Which profile: the T-slot and V-slot extrusions, which have choices of their own, or a section (main.js
-// says what one is) picked from the lists: a standard, a type and a size, then one section of that size. The panel
+// says what one is) picked from the lists: a standard, a type and a size, then one section of that size, or a sketch
+// of the document that it's drawn in and a material. The panel
 // starts without one, and hides what depends on it until it's chosen.
-const EXTRUSION = "Aluminum extrusion";
+const EXTRUSION = "Aluminum extrusion", FROM_SKETCH = "+Provide from sketch";
 const LEVELS = [0, 1, 2].map((i) => $(`group${i}`));
 let sections = []; // every profile that can be picked, as { id, name, group }
 let section = null; // the one in use, whole; null: an extrusion
 let loading = Promise.resolve();
 const unlisted = new Map(); // id -> those in use that this computer's lists don't have
 const chosen = () => !!section || LEVELS[0].value === EXTRUSION;
+const isDrawn = (s) => !!s?.id.startsWith("sketch:"); // whether a section is one read out of a sketch
+const groupOf = (s) => (!s ? [EXTRUSION] : isDrawn(s) ? [FROM_SKETCH] : s.group);
 
 /** Fills a list. Until something in it is chosen it asks for that, unless `only` and there's a single thing to choose. */
 function fill(select, values, value, prompt, only = true) {
@@ -47,12 +50,92 @@ function showSections(group = LEVELS.map((s) => s.value), id = $("section").valu
   let within = sections;
   LEVELS.forEach((select, i) => {
     const names = [...new Set(within.map((s) => s.group[i]).filter(Boolean))];
-    if (!i) names.unshift(EXTRUSION);
+    if (!i) { names.unshift(EXTRUSION); names.push(FROM_SKETCH); }
     fill(select, names.map((n) => [n, n]), group[i], ["Choose a profile", "Choose a type", "Choose a size"][i], i > 0);
     within = within.filter((s) => s.group[i] === (select.value || undefined));
   });
   fill($("section"), within.map((s) => [s.id, s.name]), id, "Choose a section");
+  showSketches();
 }
+
+// ---- A profile drawn in a sketch. A frame keeps a copy of it, so the frame stays as it is when the sketch changes: one being
+// changed shows that copy, and choosing the sketch reads it again. For a new frame it's kept up with the sketch.
+let sketches = []; // the document's, as { id, name }
+let materials = []; // all that PhysCAD offers in this document, as { id, name, category }
+let material = "aluminum-6061"; // what the next one is made of
+let refused = ""; // why the sketch chosen can't be a profile
+const current = new WeakSet(); // the sections read out of a sketch here; any other is the copy a frame keeps
+const COPY = "copy";
+const drawing = () => LEVELS[0].value === FROM_SKETCH;
+function showSketches(id = $("sketch").value) {
+  const on = drawing(), copy = isDrawn(section) && !current.has(section);
+  if (isDrawn(section)) id = copy ? COPY : section.id.slice("sketch:".length);
+  else if (id === COPY) id = "";
+  fill($("sketch"), [...(copy ? [[COPY, `${section.name} (as in this frame)`]] : []), ...sketches.map((s) => [s.id, s.name])], id, "Choose a sketch", false);
+  const made = isDrawn(section) ? section.material ?? "" : material, kinds = new Map();
+  for (const m of materials) kinds.set(m.category, [...(kinds.get(m.category) ?? []), new Option(m.name, m.id)]);
+  $("material").replaceChildren(...[...kinds].map(([label, options]) => {
+    const group = document.createElement("optgroup");
+    group.label = label;
+    group.append(...options);
+    return group;
+  }));
+  // One that this document doesn't have, or none.
+  if (!materials.some((m) => m.id === made)) $("material").prepend(new Option(made || "None", made));
+  $("material").value = made;
+  $("sketchRow").hidden = $("materialRow").hidden = !on;
+  $("sketchHint").textContent = !sketches.length && !copy ? "There are no sketches in this document: draw the profile in one first." : refused;
+  $("sketchHint").hidden = !on || !$("sketchHint").textContent;
+}
+/** Reads what sketches and materials there are now: whether that has changed. */
+async function listSketches() {
+  const [{ timeline }, all] = await Promise.all([physcad.commands.run("document.get", {}), physcad.commands.run("material.list", {})]);
+  const was = JSON.stringify([sketches, materials]);
+  sketches = timeline.filter((f) => f.type === "sketch" && !f.suppressed).map(({ id, name }) => ({ id, name }));
+  materials = all.materials.map(({ id, name, category }) => ({ id, name, category }));
+  return JSON.stringify([sketches, materials]) !== was;
+}
+/** The profile in a sketch, or null: then `refused` says why. */
+async function readSketch(id, of) {
+  refused = "";
+  try {
+    const s = sectionFromSketch(await physcad.commands.run("sketch.get", { sketch: id }), of);
+    current.add(s);
+    return s;
+  } catch (e) { refused = e.message; return null; }
+}
+async function useSketch() {
+  const id = $("sketch").value;
+  if (id === COPY) return;
+  const found = id ? await readSketch(id, $("material").value) : null;
+  if (!drawing() || $("sketch").value !== id) return; // another was chosen meanwhile
+  section = found;
+  showSketches(id);
+  await changed();
+}
+/** Brings the lists up to date, and the profile of a new frame. */
+async function refreshSketches() {
+  const changes = await listSketches(); // without any the lists stay as they are: one may be open
+  if (!drawing()) return;
+  const id = $("sketch").value, was = section, why = refused;
+  if (editing || !id || id === COPY) return changes && showSketches();
+  const now = sketches.some((s) => s.id === id) ? await readSketch(id, $("material").value) : null;
+  if (editing || !drawing() || $("sketch").value !== id || section !== was) return;
+  if (JSON.stringify(now) === JSON.stringify(was) && refused === why) return changes && showSketches(id);
+  section = now;
+  showSketches(id);
+  await changed();
+}
+$("sketch").addEventListener("change", () => { making ||= !editing; loading = useSketch().catch(fail); });
+$("material").addEventListener("change", () => {
+  material = $("material").value;
+  physcad.storage.set("material", material);
+  if (!section) return;
+  const s = { ...section, material };
+  if (current.has(section)) current.add(s);
+  section = s;
+  loading = changed().catch(fail);
+});
 async function useSection(id) {
   if (!id) section = null;
   else if (section?.id !== id) {
@@ -63,7 +146,12 @@ async function useSection(id) {
   await changed();
 }
 for (const select of [...LEVELS, $("section")]) {
-  select.addEventListener("change", () => { making ||= !editing; showSections(); loading = useSection($("section").value).catch(fail); });
+  select.addEventListener("change", () => { making ||= !editing;
+    refused = "";
+    if (isDrawn(section) !== drawing()) section = null;
+    showSections();
+    loading = (drawing() ? listSketches().then(() => { showSketches(); return useSketch(); }) : useSection($("section").value)).catch(fail);
+  });
 }
 
 const read = () => (section ? { section, length: $("length").value, along: $("along").value, reference: reference.at } : {
@@ -121,7 +209,17 @@ function referencePoints(loops, of = read()) {
   };
   const box = boxAround(loops[0]), [[x0, x1], [y0, y1]] = box;
   add(box.map(([min, max]) => (min + max) / 2), "Center");
-  if (of.section) {
+  if (isDrawn(of.section)) {
+    // Every point of the sketch, whether the profile goes there or not; those of the loops themselves are added below.
+    const { points = [], guides = [] } = of.section;
+    for (const { at, label } of points) add(at, label);
+    for (const c of [...loops.flat(), ...guides]) {
+      if (c.circle) add(c.circle.slice(0, 2), guides.includes(c) ? "Construction circle center" : "Circle center");
+      if (c.arc) add(arcCircle(c.arc).c, "Arc center");
+    }
+    for (const c of guides) if (c.line ?? c.arc) for (const at of [(c.line ?? c.arc)[0], (c.line ?? c.arc).at(-1)]) add(at, "Construction point");
+    for (const c of guides) if (c.line) add(middle(...c.line), "Construction midpoint");
+  } else if (of.section) {
     for (const { at, label } of of.section.points ?? []) add(at, label);
     add([0, 0], "Origin");
     // Rounded corners and round profiles have no point of their own at these.
@@ -145,6 +243,15 @@ function referencePoints(loops, of = read()) {
   return [...found.values()];
 }
 
+// A curve as points along the whole of it, or what a circle just fits in.
+const wholeCurve = ({ line, arc, circle, through }) => circle ? [-1, 1].map((k) => [circle[0] + k * circle[2], circle[1] + k * circle[2]])
+  : arc ? [...arcPoints(arc), arc[2]] : line ?? smooth(through);
+/** The box that all of a sketch fits in: what isn't part of the profile too. */
+function boxOfSketch({ loops, points = [], guides = [] }) {
+  const pts = [...[...loops.flat(), ...guides].flatMap(wholeCurve), ...points.map((p) => p.at)];
+  return [0, 1].map((k) => [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))]);
+}
+
 // ---- The preview: Y is up in the sketch, down in the SVG.
 const svg = $("preview");
 const samePoint = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-3;
@@ -154,7 +261,7 @@ let zoom = 1, view = [0, 0], shown = ""; // view: the SVG point in the middle
 let middleOf = [0, 0]; // the profile's own middle, in the SVG
 function draw() {
   if (!chosen()) return;
-  const loops = profileLoops(), [[x0, x1], [y0, y1]] = boxAround(loops[0]), W = x1 - x0, H = y1 - y0;
+  const loops = profileLoops(), [[x0, x1], [y0, y1]] = isDrawn(section) ? boxOfSketch(section) : boxAround(loops[0]), W = x1 - x0, H = y1 - y0;
   middleOf = [(x0 + x1) / 2, -(y0 + y1) / 2];
   candidates = referencePoints(loops);
   // A point that isn't on the profile any more goes back to its center, for each thing picked too.
@@ -170,16 +277,23 @@ function draw() {
   unit = Math.max(W / (box.width - 16), H / (box.height - 16)) / zoom;
   const w = box.width * unit, h = box.height * unit;
   svg.setAttribute("viewBox", `${view[0] - w / 2} ${view[1] - h / 2} ${w} ${h}`);
-  const d = loops.map(([first, ...rest]) => {
-    if (first.circle) {
-      const [x, y, r] = first.circle;
-      return `M${x - r} ${-y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
-    }
-    return "M" + pointsAlong([first, ...rest]).map(([x, y]) => `${x} ${-y}`).join("L") + "Z";
-  }).join("");
-  svg.innerHTML = `<path class="profile" fill-rule="evenodd" d="${d}"/>`
+  const round = ([x, y, r]) => `M${x - r} ${-y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
+  const row = (pts) => "M" + pts.map(([x, y]) => `${x} ${-y}`).join("L");
+  const d = loops.map((loop) => loop[0].circle ? round(loop[0].circle) : row(pointsAlong(loop)) + "Z").join("");
+  const guides = (section?.guides ?? []).map((c) => c.circle ? round(c.circle) : row(wholeCurve(c))).join("");
+  svg.innerHTML = `<path class="profile" fill-rule="evenodd" d="${d}"/>${guides && `<path class="guide" d="${guides}"/>`}`
     + candidates.map((c) => dot(c.at, 1.8 * unit, "dot")).join("") + `<g id="marks"></g>`;
   marks();
+}
+/** Points along a smooth curve through these. */
+function smooth(pts) {
+  return pts.flatMap((p, i) => {
+    const q = pts[i + 1];
+    if (!q) return [p];
+    const before = pts[i - 1] ?? p, after = pts[i + 2] ?? q;
+    return Array.from({ length: 8 }, (_, n) => n / 8).map((t) => [0, 1].map((k) =>
+      0.5 * (2 * p[k] + (q[k] - before[k]) * t + (2 * before[k] - 5 * p[k] + 4 * q[k] - after[k]) * t ** 2 + (3 * p[k] - before[k] - 3 * q[k] + after[k]) * t ** 3)));
+  });
 }
 function marks() {
   $("marks").innerHTML = dot(reference.at, 4 * unit, "chosen") + (near ? dot(near.at, 6 * unit, "near") : "");
@@ -272,6 +386,7 @@ async function follow() {
   const switched = home !== null;
   home = doc;
   if (editing) leave();
+  if (switched && drawing()) { section = null; showSketches(""); loading = refreshSketches().catch(fail); } // its sketches are others
   geometry = [];
   names.clear();
   orients.clear();
@@ -347,7 +462,9 @@ function shapeNow() {
   const { length, along, reference: _, ...shape } = read();
   return shape;
 }
-const sameShape = (a, b) => JSON.stringify(a.section ? a.section.id : a) === JSON.stringify(b.section ? b.section.id : b);
+// A sketch may have changed since a profile was read out of it, so for those the id doesn't say enough.
+const sameSection = (a, b) => (isDrawn(a) && isDrawn(b) ? JSON.stringify(a) === JSON.stringify(b) : a?.id === b?.id);
+const sameShape = (a, b) => (a.section || b.section ? sameSection(a.section, b.section) : JSON.stringify(a) === JSON.stringify(b));
 function showOrient(o) {
   for (const f of ["direction", "turn", "along"]) $(f).value = o[f];
   if (o.shape) {
@@ -375,7 +492,7 @@ function keepOrient() {
 }
 /** Gives the others what was just changed about one's profile or length, and only that. */
 function shareShape(was, now) {
-  const other = now.shape.section?.id !== was.shape.section?.id;
+  const other = !sameSection(now.shape.section, was.shape.section);
   for (const [key, o] of orients) {
     if (key === active) continue;
     const next = { ...o };
@@ -497,8 +614,9 @@ async function load(group, id) {
 function useParams(params) {
   section = params.section ?? null;
   // One that isn't in the lists on this computer can still be kept.
-  if (section && !sections.some((s) => s.id === section.id)) { sections.push(section); unlisted.set(section.id, section); }
-  showSections(section?.group ?? [EXTRUSION], section?.id);
+  if (section && !isDrawn(section) && !sections.some((s) => s.id === section.id)) { sections.push(section); unlisted.set(section.id, section); }
+  refused = "";
+  showSections(groupOf(section), section?.id);
   show(params);
   reference = { at: params.reference ?? [0, 0] };
 }
@@ -906,7 +1024,7 @@ async function showGroups(chosen = $("group").value) {
   $("groupName").placeholder = `Frame group ${n}`;
   $("groupNameRow").hidden = $("group").value !== "new";
 }
-document.documentElement.addEventListener("pointerenter", () => showGroups().catch(() => {})); // nobody asked for this
+document.documentElement.addEventListener("pointerenter", () => { showGroups().catch(() => {}); refreshSketches().catch(() => {}); }); // nobody asked for this
 /** Makes bodies, in the group chosen. The next ones go in the same group. */
 async function create(place, opts) {
   const group = $("group").value, groupName = $("groupName").value.trim();
@@ -965,6 +1083,10 @@ for (const f of CHOICES) {
 make.addEventListener("click", () => busy(async () => {
   await adding;
   await loading;
+  if (!editing && drawing()) { // as the sketch is now
+    await refreshSketches();
+    if (!section) throw new Error(refused || "Choose a sketch to make the profile from");
+  }
   if (sketching()) return insert();
   if (editing) return update();
   if (onPicked() && (await physcad.document.current()).id !== home) { addPicked(); throw new Error("The geometry was picked in another document: pick it again"); }
@@ -991,8 +1113,11 @@ $("openSketch").addEventListener("click", () => physcad.commands.run("sketch.edi
 (async () => {
   const last = await physcad.storage.get("last");
   sections = await physcad.commands.run("frameProfiles").catch((e) => { fail(e); return []; });
+  material = (await physcad.storage.get("material")) ?? material;
+  await listSketches().catch(() => {}); // no document is open, say
   // The profile last used can be picked again, listed on this computer or not; it isn't chosen already.
-  if (last?.section) { useParams(last); section = null; }
+  if (last?.section && !isDrawn(last.section)) useParams(last);
+  section = null;
   showSections([], "");
   reference = { at: [0, 0], label: "Center" };
   show({ ...last, along: "start" }); // the reference point starts afresh

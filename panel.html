@@ -5,6 +5,7 @@
   [hidden] { display: none !important; }
   #preview { display: block; width: calc(100% - 24px); height: 230px; margin: 6px 12px 2px; cursor: crosshair; touch-action: none; }
   #preview .profile { fill: currentColor; fill-opacity: .14; stroke: currentColor; stroke-width: 1; vector-effect: non-scaling-stroke; }
+  #preview .guide { fill: none; stroke: currentColor; stroke-opacity: .55; stroke-width: 1; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
   #preview .dot { fill: currentColor; fill-opacity: .6; }
   #preview .near { fill: none; stroke: #4f9cff; stroke-width: 2; vector-effect: non-scaling-stroke; }
   #preview .chosen { fill: #ff9f2e; }
@@ -32,7 +33,7 @@
   #picked button { padding: 0 8px; border: 0; background: none; box-shadow: none; }
   pc-row select, pc-row input { width: 100%; min-width: 0; font: inherit; }
   /* PhysCAD's own lists have these, but its panel styles leave them out: without them an open list is light text on white. */
-  select option { background-color: var(--panel-solid); color: var(--text); }
+  select option, select optgroup { background-color: var(--panel-solid); color: var(--text); }
   select option:disabled { color: var(--text-faint); }
 </style></head>
 <body>
@@ -46,6 +47,9 @@
   <pc-row label="Type" hidden><select id="group1" aria-label="Type"></select></pc-row>
   <pc-row label="Size" hidden><select id="group2" aria-label="Size"></select></pc-row>
   <pc-row label="Section" hidden><select id="section" aria-label="Section"></select></pc-row>
+  <pc-row label="Sketch" id="sketchRow" hidden><select id="sketch" aria-label="Sketch"></select></pc-row>
+  <pc-row label="Material" id="materialRow" hidden><select id="material" aria-label="Material"></select></pc-row>
+  <p class="hint note" id="sketchHint" aria-live="polite" hidden></p>
   <hr>
   <pc-row label="Create as" id="outputRow"><pc-segmented id="output" value="body"><button value="sketch">Sketch</button><button value="body">Body</button></pc-segmented></pc-row>
   <div id="details" hidden>
@@ -84,6 +88,7 @@
   </section>
   <div class="actions"><button id="openSketch" hidden>Open sketch</button><button class="primary" id="make">Create</button></div>
   <script src="build.js"></script>
+  <script src="sketch.js"></script>
   <script src="panel.js"></script>
 </body>
 </html>

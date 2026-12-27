@@ -16,8 +16,9 @@ mise run test
 ```
 
 This runs every `tests/*.test.mjs` with Node's own test runner. They check the geometry build.js describes, the command in
-main.js against a stand-in for PhysCAD, and the files plugin.json names. They don't cover how PhysCAD draws it or
-how the panel behaves, so try those in PhysCAD. GitHub runs the tests on each pull request and each push to `main`.
+main.js against a stand-in for PhysCAD, the files plugin.json names, and, against a stand-in for its page, how the panel makes
+a profile from a sketch. That uses the sketches in tests/basic.physcad, which you can open and change in PhysCAD: keep their names, and expect to
+update the tests with them. They don't cover how PhysCAD draws it or how the rest of the panel behaves, so try those in PhysCAD. GitHub runs the tests on each pull request and each push to `main`.
 
 ## Plugin API types
 
