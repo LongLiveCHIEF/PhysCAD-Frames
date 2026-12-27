@@ -6,7 +6,10 @@ import { load, plain } from "./load.mjs";
 let commands, features, ran, stored, answers, buildError;
 beforeEach(async () => {
   commands = {}; features = new Map(); ran = []; stored = {}; buildError = null;
-  answers = { "timeline.delete": ({ id }) => { features.delete(id); } };
+  answers = {
+    "timeline.delete": ({ id }) => { features.delete(id); },
+    "document.getJson": () => ({ json: JSON.stringify({ features: [...features.values()] }) }),
+  };
   load("main.js", {
     setInterval: () => 1, clearInterval() {},
     physcad: {
@@ -86,7 +89,7 @@ test("editing keeps where it was placed, and its material", async () => {
   await generate({ id, length: 250 });
   assert.equal(features.get(id).params.length, 250);
   assert.deepEqual(features.get(id).params.poses, poses);
-  assert.deepEqual(ran, []);
+  assert.deepEqual(ran.map((r) => r.id), ["document.getJson"]); // it only reads
 });
 
 test("when one can't be built, nothing is left half placed", async () => {

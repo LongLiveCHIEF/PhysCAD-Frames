@@ -224,7 +224,7 @@ async function findTargets(picks, pointOn, orientOf) {
   const gone = () => new Error(physcad.tx("Something picked isn't in the model any more: pick it again"));
   const found = [];
   for (const p of used) {
-    const orient = orientOf(p), add = (target) => found.push({ ...target, orient });
+    const orient = orientOf(p), add = (target) => found.push({ ...target, orient, pick: p });
     if (p.type === "plane") { add(fixedAt([0, 0, 0], ...PLANES[p.plane])); continue; }
     if (p.type === "vertex" && !p.body) { add(fixedAt(p.at, ...PLANES.XY)); continue; }
     if (p.type === "point" || p.type === "entity") {
@@ -293,10 +293,13 @@ async function placements(params, { picks, edgePoint, direction = "out", turn = 
   // Lying along something straight, the extrusion's start, middle or end is at the same point of that.
   const pointOn = (straight, { direction, along }) => edgePoint ?? (direction === "flat" && straight ? along : "middle");
   return (await findTargets(picks, pointOn, orientOf)).map((target) => {
-    const { orient } = target, { reference, along } = orient;
-    if (!matchLength || !target.length) return { target, own: checked({ ...params, reference, along }) };
+    const { orient, pick: { orient: _, ...pick } } = target, { reference } = orient;
     // Lying along what it matches, it runs from one end to the other.
-    return { target, own: checked({ ...params, reference, length: target.length, along: orient.direction === "flat" ? pointOn(true, orient) : along }) };
+    const matched = matchLength && target.length, along = matched && orient.direction === "flat" ? pointOn(true, orient) : orient.along;
+    // What it was placed on is kept with it, so that can be changed later. A face beside an edge or corner says which way is out.
+    const beside = ["edge", "vertex"].includes(pick.type) ? picks.filter((p) => p.type === "face" && p.body === pick.body).map(({ orient: _, ...p }) => p) : [];
+    const placed = { picks: [pick, ...beside], direction: orient.direction, turn: orient.turn, ...(matchLength ? { matchLength } : {}), ...(edgePoint ? { edgePoint } : {}) };
+    return { target, own: { ...checked({ ...params, reference, along, length: matched || params.length }), placed } };
   });
 }
 
@@ -309,28 +312,33 @@ function poseOn({ at, x, z, orient: { direction, turn } }) {
   return { o: at, x: axis(0), y: axis(1), z: axis(2) };
 }
 
+// The joint that holds an extrusion on a target. For a new one it goes at the end of the timeline.
+const jointOn = (id, { b, offset, turn: extra = 0, orient: { direction, turn } }) => ({
+  type: "joint", kind: "rigid", name: "Extrusion joint", flip: true, b,
+  alone: "a", // or the active component's other bodies would move along with it
+  a: { at: "fixed", body: id, local: true, frame: { o: [0, 0, 0], ...DIRECTIONS[direction] } },
+  ...(offset?.some(Boolean) ? { offset } : {}), ...(turn + extra ? { turn: turn + extra } : {}),
+});
+const addFeature = async (feature, index) => (await physcad.commands.run("edit.applyOps", { ops: [{ op: "addFeature", feature, ...(index === undefined ? {} : { index }) }] })).results[0].id;
+async function checkFeature(id) {
+  const { state, message } = (await physcad.model.document()).timeline.find((f) => f.id === id);
+  if (state === "error") throw new Error(message);
+}
+
 async function place(params, args) {
   const made = [], ids = [];
   try {
     for (const { target, own } of await placements(params, args)) {
-      const { b, offset, turn: extra = 0, orient: { direction, turn } } = target;
-      const id = await physcad.features.add("extrusion", b ? own : { ...own, poses: [poseOn(target)] });
+      const id = await physcad.features.add("extrusion", target.b ? own : { ...own, poses: [poseOn(target)] });
       made.push(id);
       ids.push(id);
       const { error } = await physcad.features.get(id);
       if (error) throw new Error(error);
       await setMaterial(id, own);
-      if (!b) continue;
-      const joint = {
-        type: "joint", kind: "rigid", name: "Extrusion joint", flip: true, b,
-        alone: "a", // or the active component's other bodies would move along with it
-        a: { at: "fixed", body: id, local: true, frame: { o: [0, 0, 0], ...DIRECTIONS[direction] } },
-        ...(offset?.some(Boolean) ? { offset } : {}), ...(turn + extra ? { turn: turn + extra } : {}),
-      };
-      const { results } = await physcad.commands.run("edit.applyOps", { ops: [{ op: "addFeature", feature: joint }] });
-      made.push(results[0].id);
-      const { state, message } = (await physcad.model.document()).timeline.find((f) => f.id === results[0].id);
-      if (state === "error") throw new Error(message);
+      if (!target.b) continue;
+      const joint = await addFeature(jointOn(id, target));
+      made.push(joint);
+      await checkFeature(joint);
     }
   } catch (e) {
     // Leave nothing half placed.
@@ -339,6 +347,130 @@ async function place(params, args) {
   }
   return ids;
 }
+
+// ---- Changing an extrusion: its profile, and what it's placed on. One placed on a body is held there by its joint,
+// any other has its place in its own settings (poses).
+const readDocument = async () => JSON.parse((await physcad.commands.run("document.getJson", {})).json);
+const featureOf = (body) => body.split(/[:.]/)[0];
+const jointOf = (features, id) => features.find((f) => f.type === "joint" && !f.group && f.alone === "a" && f.a?.body === id);
+
+// A group holds its parts as they were when it was made, so moving one by its joint would take the others along. This lets the
+// groups with a frame in them go while `change` moves it, and then has them hold everything where it is.
+async function regrouped(id, features, back, change) {
+  const run = physcad.commands.run, held = features.filter((f) => f.group && !f.suppressed && [f.a, f.b, ...(f.more ?? [])].some((part) => part?.body === id));
+  for (const { id: group, a, b, more } of held) {
+    back.push(() => run("timeline.edit", { id: group, patch: { a, b, ...(more ? { more } : {}), suppressed: false } }));
+    await run("timeline.suppress", { id: group, suppressed: true });
+  }
+  await change(held.length ? features.indexOf(held[0]) : undefined);
+  for (const { id: group } of held) {
+    const { timeline, bodies, components } = await physcad.model.document(), at = (f) => timeline.findIndex((x) => x.id === f);
+    const { features: now } = await readDocument(), joint = jointOf(now, id);
+    if (joint && at(joint.id) > at(group)) {
+      const from = at(group);
+      back.push(() => run("timeline.move", { id: group, index: from }));
+      await run("timeline.move", { id: group, index: timeline.length - 1 });
+    }
+    const { members = {} } = timeline[at(group)], left = (ids = [], all) => ids.filter((x) => all.some((y) => y.id === x));
+    await run("assembly.editRigidGroup", { id: group, bodies: left(members.bodies, bodies), components: left(members.components, components) });
+    await run("timeline.suppress", { id: group, suppressed: false });
+    await checkFeature(group);
+  }
+}
+
+async function changeFrame(params, args) {
+  const { id, picks, preview } = args, { features } = await readDocument();
+  // As it is in the document: features.get gives a preview's settings while one shows.
+  const old = features.find((f) => f.id === id)?.params;
+  if (!old) throw new Error(physcad.tx("That extrusion isn't in the model any more"));
+  // Without anything new to place it on, it stays where it is.
+  const stays = Object.fromEntries(["poses", "placed"].filter((k) => old[k]).map((k) => [k, old[k]]));
+  if (!picks) {
+    const kept = { ...params, ...stays };
+    await physcad.features.update(id, kept, ...(preview ? [{ preview: true }] : []));
+    return preview ? { ...kept, shown: kept } : kept;
+  }
+  if (picks.some((p) => p.body && featureOf(p.body) === id)) throw new Error(physcad.tx("An extrusion can't be placed on itself"));
+  const [{ target, own }, more] = await placements(params, args);
+  if (more) throw new Error(physcad.tx("One extrusion can only be placed on one thing"));
+  const joint = jointOf(features, id), pose = poseOn(target);
+  if (preview) {
+    // Its joint would move the preview along, so then only the profile shows.
+    const seen = !joint && !!pose, shown = { ...own, ...stays, ...(seen ? { poses: [pose] } : {}) };
+    await physcad.features.update(id, shown, { preview: true });
+    return { ...own, shown, unseen: !seen };
+  }
+  const back = [];
+  const move = async (group) => { // group: where the first group it's in is in the timeline
+    back.push(() => physcad.features.update(id, old));
+    await physcad.features.update(id, target.b ? own : { ...own, poses: [pose] });
+    const { error } = await physcad.features.get(id);
+    if (error) throw new Error(error);
+    const at = (f) => features.findIndex((x) => x.id === f), on = target.b && (target.b.face ?? target.b.edge).body;
+    if (joint && target.b && at(featureOf(on)) < at(joint.id)) {
+      const { a, b, offset = [0, 0, 0], turn = 0 } = jointOn(id, target);
+      back.push(() => physcad.commands.run("timeline.edit", { id: joint.id, patch: { a: joint.a, b: joint.b, offset: joint.offset ?? [0, 0, 0], turn: joint.turn ?? 0 } }));
+      await physcad.commands.run("timeline.edit", { id: joint.id, patch: { a, b, offset, turn } });
+      await checkFeature(joint.id);
+    } else {
+      if (joint) {
+        const { id: _, ...again } = joint;
+        back.push(() => addFeature(again));
+        await physcad.commands.run("timeline.delete", { id: joint.id });
+      }
+      if (target.b) {
+        // Before its group, unless what it's placed on comes later.
+        const { features: now } = await readDocument(), before = group === undefined ? undefined : now.findIndex((f) => f.id === features[group].id);
+        const added = await addFeature(jointOn(id, target), now.findIndex((f) => f.id === featureOf(on)) < before ? before : undefined);
+        back.push(() => physcad.commands.run("timeline.delete", { id: added }));
+        await checkFeature(added);
+      }
+    }
+  };
+  try {
+    if (joint || target.b) await regrouped(id, features, back, move);
+    else await move();
+  } catch (e) {
+    for (const undo of back.reverse()) await undo().catch(() => {});
+    throw e;
+  }
+  return own;
+}
+
+// What an extrusion is placed on: { picks, direction, turn, matchLength }. One made before that was kept with it is looked up: an
+// origin plane or a sketch's curve that puts it just where it is, or the face its joint holds it to. null: not known.
+async function placementOf(id) {
+  const { params } = await physcad.features.get(id);
+  if (params.placed) return params.placed;
+  const { features } = await readDocument(), joint = jointOf(features, id);
+  if (joint) {
+    const { face, edge, at } = joint.b ?? {}, { z } = joint.a.frame;
+    if (at !== "face" || !face || edge || joint.offset?.some(Boolean)) return null;
+    return { picks: [{ type: "face", ...face }], direction: z[2] > 0.5 ? "out" : z[2] < -0.5 ? "in" : "flat", turn: joint.turn ?? 0 };
+  }
+  if (!params.poses) return { picks: [{ type: "plane", plane: "XY" }], direction: "out", turn: 0 };
+  const [pose] = params.poses, curves = features.filter((f) => f.type === "sketch").flatMap((s) => (s.entities ?? [])
+    .filter((e) => ["line", "arc", "circle"].includes(e.kind) && !e.construction).map((e) => ({ type: "entity", sketch: s.id, id: e.id })));
+  const planes = Object.keys(PLANES).map((plane) => ({ type: "plane", plane }));
+  for (const direction of ["flat", "out", "in"]) for (const pick of [...curves, ...planes]) {
+    const found = await placements(params, { picks: [pick], direction }).catch(() => []); // a sketch with an error, say
+    for (const { target } of found) {
+      if (target.b || !near(target.at, pose.o)) continue;
+      const lies = direction === "flat" ? pose.z : pose.x;
+      const turn = Math.round(Math.atan2(dot(lies, cross(target.z, target.x)), dot(lies, target.x)) * 180 / Math.PI * 1e4) / 1e4 + 0;
+      const same = poseOn({ ...target, orient: { ...target.orient, turn } });
+      if (["x", "y", "z"].every((k) => near(same[k], pose[k]))) return { picks: [pick], direction, turn, matchLength: Math.abs((target.length ?? -1) - params.length) < 1e-4 };
+    }
+  }
+  return null;
+}
+physcad.commands.register({
+  id: "framePlacement",
+  title: "Frame Placement",
+  description: "What an extrusion is placed on: { picks, direction, turn, matchLength } as for aluminumExtrusionGenerator, or null if that isn't known.",
+  params: { type: "object", properties: { id: { type: "string", description: "The extrusion's feature id" } }, required: ["id"] },
+  run: ({ id }) => placementOf(id),
+});
 
 // ---- The panel's preview: a draft feature, changed with previews that Undo doesn't see, and undone when
 // it's no longer wanted. (PhysCAD can only preview changes to a feature that is in the document.)
@@ -578,7 +710,7 @@ physcad.commands.register({
       direction: { type: "string", enum: ["out", "in", "flat"], description: "With picks: runs out of the face, into it, or flat along it, and along a picked edge or sketch line, with its +Y side out (default out)" },
       turn: { type: "number", description: "With picks: turn about the way out, degrees (default 0)" },
       matchLength: { type: "boolean", description: "With picks: on straight edges and sketch lines, use their own length instead of length; with direction flat it runs end to end (default false)" },
-      id: { type: "string", description: "An extrusion feature to change, instead of adding one" },
+      id: { type: "string", description: "An extrusion feature to change, instead of adding one. It stays where it is unless picks gives one thing to place it on" },
       preview: { type: "boolean", description: "With id: show the change without keeping it" },
       group: { type: "string", description: "Without id: put the new extrusions in this frame group (an id from frameGroups), or \"new\" for a group of their own, which takes at least two" },
       groupName: { type: "string", description: "With group \"new\": what to call it (default: Frame group 1, 2...)" },
@@ -588,29 +720,27 @@ physcad.commands.register({
   run: (given) => inTurn(async () => {
     const args = await withSection(given), params = checked(args);
     if (args.id) {
-      const { poses } = (await physcad.features.get(args.id)).params;
-      if (poses) params.poses = poses; // it stays where it was placed
+      const changed = await changeFrame(params, args);
+      if (args.preview) return { id: args.id, ...changed };
+      const { error } = await physcad.features.get(args.id);
+      if (error) throw new Error(error);
+      const { poses, placed, ...last } = changed;
+      await physcad.storage.set("last", last);
+      return { id: args.id, ...changed };
     }
-    if (args.id && args.preview) {
-      await physcad.features.update(args.id, params, { preview: true });
-      return { id: args.id, ...params };
-    }
-    if (args.group && !args.id && args.group !== "new") groupById((await readGroups()).groups, args.group);
-    if (args.picks && !args.id) {
+    if (args.group && args.group !== "new") groupById((await readGroups()).groups, args.group);
+    if (args.picks) {
       await endDraft();
       const ids = await place(params, args);
       await physcad.storage.set("last", params);
       return { ids, ...(await groupNew(ids, args)), ...params };
     }
-    const id = args.id
-      ? await physcad.features.update(args.id, params)
-      : await physcad.features.add("extrusion", params);
+    const id = await physcad.features.add("extrusion", params);
     const { error } = await physcad.features.get(id);
     if (error) throw new Error(error);
-    if (!args.id) await setMaterial(id, params);
-    const { poses, ...last } = params;
-    await physcad.storage.set("last", last);
-    return { id, ...(args.id ? {} : await groupNew([id], args)), ...params };
+    await setMaterial(id, params);
+    await physcad.storage.set("last", params);
+    return { id, ...(await groupNew([id], args)), ...params };
   }),
 });
 // Groups frames just made: { group: its id }, or null for a new group of only one, which can't be.
@@ -813,6 +943,28 @@ physcad.commands.register({
 });
 physcad.commands.register({ id: "openGroups", title: "Frame Groups Panel", description: "Open the Frame groups panel.", run: () => physcad.ui.openPanel("groups") });
 physcad.ui.addToolbarButton({ command: "openGroups", tip: physcad.tx("Frame groups: group frames and see what each group holds"), icon: "groups.svg" });
+
+// ---- Selecting one extrusion opens the panel to change it. With the panel open already, that sees to it itself.
+let selected = null, toEdit = null;
+physcad.events.on("selectionChanged", async ({ picks = [] }) => {
+  const [p] = picks, id = picks.length !== 1 ? null : p.type === "feature" ? p.id : p.body ? featureOf(p.body) : null;
+  if (id === selected) return; // another face of the same one: the panel may have been closed on purpose
+  selected = id;
+  if (!id || panelOpen || tool) return;
+  try {
+    if (await physcad.ui.workspace() !== "model") return;
+    if (!(await physcad.features.list()).some((f) => f.id === id && !f.params.draft)) return;
+    if (id !== selected || panelOpen || tool) return;
+    toEdit = id;
+    await physcad.ui.openPanel("panel");
+  } catch { /* no document is open any more */ }
+});
+physcad.commands.register({
+  id: "frameToEdit",
+  title: "Frame To Edit",
+  description: "Used by the panel as it opens: the extrusion it was opened for, or null.",
+  run: () => { const id = toEdit; toEdit = null; return { id }; },
+});
 
 // A command for the toolbar button: opens the panel.
 physcad.commands.register({ id: "open", title: "Frames", description: "Open the Frames panel.", run: () => physcad.ui.openPanel("panel") });

@@ -2,7 +2,7 @@
 
 A PhysCAD plugin that makes T-slot or V-slot aluminum extrusions: 20, 30 or 40 mm series, 1 to 4 cells each way,
 any length up to 6000 mm, with an optional center bore. It also makes [standard steel tube and pipe and PVC pipe](#tube-and-pipe).
-Each one is a single timeline feature; double-click its tile to edit it. New extrusions are given the material
+Each one is a single timeline feature; [click it to edit it](#changing-an-extrusion). New extrusions are given the material
 Aluminum 6061-T6; editing one keeps whatever material it has by then.
 
 ![Two extrusions jointed to a plate: one standing on its corner, one lying flat along its edge](docs/jointed-extrusions.png)
@@ -42,8 +42,7 @@ New bodies go in the active component.
 <img src="docs/panel-body.png" width="360" alt="The panel set to run a body along each of two picked sketch lines, listed under Geometry">
 
 **Place on: Origin** puts the reference point on the origin. *Generate along* chooses the plane the profile is on, and the
-length runs straight out of it: **XY** along +Z, **XZ** along −Y or **YZ** along +X. To change the plane later, make a new
-extrusion: editing one keeps where it is.
+length runs straight out of it: **XY** along +Z, **XZ** along −Y or **YZ** along +X.
 
 **Place on: Picked geometry** puts an extrusion on each thing in the *Geometry* list. While **+** is on, whatever is clicked in the model is added to the list. The **×** beside a row removes it and
 **Clear** empties the list. Click **+** to turn it off and click around the model without adding anything; the empty list then says
@@ -66,6 +65,20 @@ extrusion: editing one keeps where it is.
 
 **Frame group**, at the top of the panel, puts everything that Create makes in one [group](#frame-groups). For a **New group**, type its name in *Group name*,
 or leave that empty to have it numbered.
+
+## Changing an extrusion
+
+Click an extrusion, in the model or under Bodies, whether it's in a group or not: the panel opens on it, if it isn't open yet, with its profile,
+measurements and placement. (With several selected, or a PhysCAD tool in use, it doesn't.) The model previews each change and **Update** keeps it.
+Click another extrusion to change that one, or **New frame** to go back to making new ones, starting on what you had clicked.
+
+- *Geometry* shows what it's placed on. Click another sketch line, edge, face or origin plane to place it there instead. To place it on
+  another extrusion, press **+** first, as a click on one would otherwise change that one.
+- *Orientation* turns it and moves its reference point there.
+- In a group, only that extrusion moves: the others stay where they are, and the group holds them all as they then are.
+- One placed on a body, or being put on one, doesn't show its new place until you press **Update**.
+- For one made by an earlier version, the panel works out what it's on. If it can't, *Geometry* says so, and the extrusion stays where it is until you
+  click something to place it on.
 
 ## Orientation
 

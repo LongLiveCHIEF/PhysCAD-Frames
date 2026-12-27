@@ -1,0 +1,176 @@
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+import { load, plain } from "./load.mjs";
+
+// A stand-in for PhysCAD with a timeline: a sketch of two lines, a plate, and what the plugin adds.
+let commands, events, features, previews, steps, opened, workspace, broken, next;
+const change = (id, patch) => { features = features.map((f) => (f.id === id ? { ...f, ...plain(patch) } : f)); };
+const add = (f) => { const id = `f${next++}`; features.push({ ...plain(f), id }); return id; };
+const answers = {
+  "material.set": () => {},
+  "document.getJson": () => ({ json: JSON.stringify({ features, components: [] }) }),
+  "sketch.get": ({ sketch }) => { const s = features.find((f) => f.id === sketch); return { entities: s.entities, frame: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] } }; },
+  "inspect.body": () => ({ id: "plate", faces: [{ name: "top", surface: "plane", centroid: [5, 5, 10], normal: [0, 0, 1], xDir: [1, 0, 0] }], edges: [] }),
+  "edit.applyOps": ({ ops: [{ feature, index }] }) => {
+    const id = add(feature);
+    if (index !== undefined) features.splice(index, 0, features.pop());
+    return { results: [{ id }] };
+  },
+  "timeline.suppress": ({ id, suppressed }) => { change(id, { suppressed }); steps.push([suppressed ? "let go" : "hold", id]); },
+  "timeline.move": ({ id, index }) => { const [f] = features.splice(features.findIndex((x) => x.id === id), 1); features.splice(index, 0, f); },
+  "assembly.editRigidGroup": ({ id, bodies }) => { steps.push(["record", ...bodies, ...joints().filter((j) => !j.group).map((j) => j.id)]); },
+  "timeline.edit": ({ id, patch }) => change(id, patch),
+  "timeline.delete": ({ id }) => { features = features.filter((f) => f.id !== id); },
+};
+beforeEach(async () => {
+  commands = {}; events = {}; previews = []; steps = []; opened = 0; workspace = "model"; broken = false; next = 1;
+  features = [
+    { id: "s", type: "sketch", entities: [{ id: "a", kind: "line", a: [0, 0], b: [300, 0] }, { id: "b", kind: "line", a: [300, 0], b: [300, 200] }] },
+    { id: "plate", type: "box" },
+  ];
+  load("main.js", {
+    setInterval: () => 1, clearInterval() {},
+    physcad: {
+      tx: (text) => text,
+      commands: { register: (def) => { commands[def.id] = def; }, run: async (id, args) => plain((await answers[id](plain(args))) ?? null) },
+      model: { document: async () => ({ bodies: features.filter((f) => f.type !== "joint"), components: [], timeline: features.map((f) => ({ ...f, state: broken && f.type === "joint" && !f.group ? "error" : "ok", message: "no" })) }) },
+      features: {
+        add: async (kind, params) => add({ type: "plugin", params }),
+        update: async (id, params, opts) => { if (opts?.preview) previews.push(plain(params)); else change(id, { params }); return id; },
+        get: async (id) => ({ ...features.find((f) => f.id === id), error: null }),
+        list: async () => features.filter((f) => f.type === "plugin"),
+      },
+      document: { current: async () => ({ id: "d" }) },
+      storage: { get: async () => null, set: async () => {} },
+      events: { on: (name, fn) => { (events[name] ??= []).push(fn); } },
+      ui: { addToolbarButton() {}, openPanel: async () => { opened++; }, workspace: async () => workspace },
+    },
+  });
+  await new Promise((done) => setTimeout(done));
+});
+const run = async (id, args = {}) => plain(await commands[id].run(args));
+const generate = (args) => run("aluminumExtrusionGenerator", args);
+const line = (id) => ({ type: "entity", sketch: "s", id }), top = { type: "face", body: "plate", face: "top" };
+const paramsOf = (id) => features.find((f) => f.id === id).params, joints = () => features.filter((f) => f.type === "joint");
+const select = async (...picks) => { for (const fn of events.selectionChanged) await fn({ picks }); };
+
+test("what an extrusion is placed on is kept with it", async () => {
+  const { ids: [id] } = await generate({ picks: [line("a")], direction: "flat", turn: 90, matchLength: true });
+  assert.deepEqual(await run("framePlacement", { id }), { picks: [line("a")], direction: "flat", turn: 90, matchLength: true });
+});
+
+test("one made before that was kept is found on its line, however it lies there", async () => {
+  for (const direction of ["flat", "out", "in"]) for (const turn of [0, 90, -30]) for (const along of ["start", "middle", "end"]) {
+    const { ids: [id] } = await generate({ picks: [line("b")], direction, turn, along, length: 55 });
+    delete paramsOf(id).placed;
+    const found = await run("framePlacement", { id }), where = `${direction} ${turn} ${along}`;
+    assert.deepEqual(found, { picks: [line("b")], direction, turn, matchLength: false }, where);
+  }
+});
+
+test("one on the origin is on the XY plane, and one in a place of its own isn't known", async () => {
+  const { id } = await generate({});
+  assert.deepEqual(await run("framePlacement", { id }), { picks: [{ type: "plane", plane: "XY" }], direction: "out", turn: 0 });
+  change(id, { params: { ...paramsOf(id), poses: [{ o: [1, 2, 3], x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }] } });
+  assert.equal(await run("framePlacement", { id }), null);
+});
+
+test("changing only the profile leaves it where it is", async () => {
+  const { ids: [id] } = await generate({ picks: [line("a")], direction: "flat", matchLength: true }), { poses, placed } = paramsOf(id);
+  await generate({ id, series: "40", length: 300 });
+  assert.deepEqual([paramsOf(id).poses, paramsOf(id).placed, paramsOf(id).series], [poses, placed, "40"]);
+});
+
+test("it can be turned, and put on another line at that one's length", async () => {
+  const { ids: [id] } = await generate({ picks: [line("a")], direction: "flat", matchLength: true });
+  await generate({ id, picks: [line("b")], direction: "flat", turn: 90, matchLength: true, preview: true });
+  assert.deepEqual([previews.length, previews[0].length, previews[0].poses[0].o, paramsOf(id).length], [1, 200, [300, 0, 0], 300]);
+  await generate({ id, picks: [line("b")], direction: "flat", turn: 90, matchLength: true });
+  assert.deepEqual([paramsOf(id).length, paramsOf(id).poses[0].o, paramsOf(id).placed.turn], [200, [300, 0, 0], 90]);
+});
+
+test("moved onto a body it gets a joint, changed there, and gone once it's off it", async () => {
+  const { ids: [id] } = await generate({ picks: [line("a")] });
+  await generate({ id, picks: [top] });
+  assert.equal(paramsOf(id).poses, undefined);
+  const [joint] = joints();
+  assert.deepEqual([joint.a.body, joint.b.face], [id, { body: "plate", face: "top" }]);
+  await generate({ id, picks: [top], direction: "flat", turn: 45 });
+  assert.deepEqual([joints().length, joints()[0].id, joints()[0].turn], [1, joint.id, 45]);
+  delete paramsOf(id).placed;
+  assert.deepEqual(await run("framePlacement", { id }), { picks: [top], direction: "flat", turn: 45 });
+  await generate({ id, picks: [line("a")] });
+  assert.deepEqual([joints().length, paramsOf(id).poses.length], [0, 1]);
+});
+
+const grouped = async () => {
+  const { ids: [one, two] } = await generate({ picks: [line("a"), line("b")] });
+  const group = add({ type: "joint", group: true, a: { body: one }, b: { body: two }, members: { bodies: [one, two] } });
+  return { one, two, group };
+};
+const order = () => features.map((f) => f.id);
+
+test("one in a group is moved onto a body without the others, and the group then holds them as they are", async () => {
+  const { one, two, group } = await grouped();
+  await generate({ id: two, picks: [top] });
+  const joint = joints().find((j) => !j.group).id;
+  assert.deepEqual(steps, [["let go", group], ["record", one, two, joint], ["hold", group]]);
+  assert.ok(order().indexOf(joint) < order().indexOf(group));
+  // Off it again, the joint that moved it goes: the group has to be told then too.
+  steps = [];
+  await generate({ id: two, picks: [line("b")] });
+  assert.deepEqual(steps, [["let go", group], ["record", one, two], ["hold", group]]);
+});
+
+test("placed on something made after its group, the group goes behind the joint", async () => {
+  const { two, group } = await grouped();
+  add({ type: "box" });
+  const box = features.at(-1).id, inspect = answers["inspect.body"];
+  answers["inspect.body"] = () => ({ ...inspect(), id: box });
+  try { await generate({ id: two, picks: [{ ...top, body: box }] }); } finally { answers["inspect.body"] = inspect; }
+  assert.deepEqual(order().slice(-3), [box, joints().find((j) => !j.group).id, group]);
+});
+
+test("a change that fails in a group leaves the group holding", async () => {
+  const { two } = await grouped(), before = plain(features);
+  broken = true;
+  await assert.rejects(generate({ id: two, picks: [top] }));
+  assert.deepEqual(plain(features).map(({ suppressed, ...f }) => f), before);
+  assert.ok(!features.some((f) => f.suppressed));
+});
+
+test("a change that fails leaves it as it was", async () => {
+  const { ids: [id] } = await generate({ picks: [line("a")] }), before = plain(features);
+  broken = true;
+  await assert.rejects(generate({ id, picks: [top] }));
+  assert.deepEqual(plain(features), before);
+  await assert.rejects(generate({ id, picks: [{ type: "face", body: id, face: "x" }] }), /on itself/);
+  await assert.rejects(generate({ id, picks: [line("a"), line("b")] }), /one thing/);
+});
+
+test("selecting one extrusion opens the panel on it, once", async () => {
+  const { id } = await generate({});
+  await select({ type: "face", body: id, face: "x" });
+  await select({ type: "edge", body: id, edge: "y" });
+  assert.equal(opened, 1);
+  assert.deepEqual([await run("frameToEdit"), await run("frameToEdit")], [{ id }, { id: null }]);
+  await select();
+  await select({ type: "feature", id });
+  assert.equal(opened, 2);
+});
+
+test("nothing opens for other bodies, several at once, a tool in use, or outside the model", async () => {
+  const { id } = await generate({}), face = { type: "face", body: id, face: "x" };
+  await select(top);
+  await select(face, top);
+  events.toolChanged.forEach((fn) => fn({ tool: "extrude" }));
+  await select(face);
+  events.toolChanged.forEach((fn) => fn({ tool: null }));
+  await select();
+  workspace = "cam";
+  await select(face);
+  events.panelOpened.forEach((fn) => fn({ panel: "panel" }));
+  workspace = "model";
+  await select(); await select(face);
+  assert.equal(opened, 0);
+});
