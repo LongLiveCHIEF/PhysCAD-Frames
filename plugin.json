@@ -9,12 +9,18 @@
   "apiVersion": 1,
   "main": "main.js",
   "icon": "icon.svg",
-  "permissions": ["model.read", "model.write", "ui"],
+  "permissions": ["model.read", "model.write", "view", "ui"],
   "ui": [
     {
       "id": "panel",
       "title": "Frames",
       "html": "panel.html",
+      "place": "right"
+    },
+    {
+      "id": "groups",
+      "title": "Frame groups",
+      "html": "groups.html",
       "place": "right"
     }
   ],

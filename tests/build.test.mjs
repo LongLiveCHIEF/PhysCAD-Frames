@@ -99,3 +99,11 @@ test("a preview with nowhere to go is still a body, as a feature must have one",
   assert.equal(made.length, 1);
   assert.equal(made[0].name, "Preview");
 });
+
+test("each of the preview's bodies has a reference point of its own", () => {
+  const pose = { o: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+  const [own, shared] = bodies({ draft: true, reference: [10, 0], poses: [{ ...pose, reference: [-10, 10] }, pose] });
+  const alone = (reference) => bodies({ draft: true, reference, poses: [pose] })[0].solid;
+  assert.deepEqual(own.solid, alone([-10, 10]));
+  assert.deepEqual(shared.solid, alone([10, 0]));
+});

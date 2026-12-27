@@ -18,4 +18,7 @@ runs:
           profiles.json
           panel.html
           panel.js
+          groups.html
+          groups.js
           icon.svg
+          groups.svg

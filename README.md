@@ -2,7 +2,7 @@
 
 A PhysCAD plugin that makes T-slot or V-slot aluminum extrusions: 20, 30 or 40 mm series, 1 to 4 cells each way,
 any length up to 6000 mm, with an optional center bore. It also makes [standard steel tube and pipe and PVC pipe](#tube-and-pipe).
-Each one is a single timeline feature; double-click its tile to edit it. New extrusions are given the material
+Each one is a single timeline feature; [click it to edit it](#changing-extrusions). New extrusions are given the material
 Aluminum 6061-T6; editing one keeps whatever material it has by then.
 
 ![Two extrusions jointed to a plate: one standing on its corner, one lying flat along its edge](docs/jointed-extrusions.png)
@@ -21,10 +21,11 @@ when nothing is picked to place on or the panel is closed.
 
 ## Tube and pipe
 
-*Standard* chooses between the aluminum extrusions and the standard profiles. Pick a *Type*, a *Size* and then the *Profile*,
-which sets the wall:
+*Profile* chooses between the aluminum extrusions and the standard profiles. For a standard one, pick a *Type*, a *Size* and then the
+*Section*, which sets the wall. The panel opens with no profile chosen, and its measurements, *Orientation* and the preview show once
+one is. The measurements start as you last used them.
 
-| Standard | Types |
+| Profile | Types |
 | --- | --- |
 | AISC | Square, rectangular and round HSS, and steel pipe (Std, x-Strong, xx-Strong) |
 | ANSI / ASTM | Square and rectangular mechanical tube (A513), PVC pipe (D1785, schedule 40 and 80) |
@@ -38,11 +39,10 @@ keeps the whole profile it was made from, so it doesn't change if the lists do. 
 
 New bodies go in the active component.
 
-<img src="docs/panel-body.png" width="360" alt="The panel set to run a body along a picked sketch line, listed under Geometry">
+<img src="docs/panel-body.png" width="360" alt="The panel set to run a body along each of two picked sketch lines, listed under Geometry">
 
 **Place on: Origin** puts the reference point on the origin. *Generate along* chooses the plane the profile is on, and the
-length runs straight out of it: **XY** along +Z, **XZ** along −Y or **YZ** along +X. To change the plane later, make a new
-extrusion: editing one keeps where it is.
+length runs straight out of it: **XY** along +Z, **XZ** along −Y or **YZ** along +X.
 
 **Place on: Picked geometry** puts an extrusion on each thing in the *Geometry* list. While **+** is on, whatever is clicked in the model is added to the list. The **×** beside a row removes it and
 **Clear** empties the list. Click **+** to turn it off and click around the model without adding anything; the empty list then says
@@ -50,18 +50,52 @@ extrusion: editing one keeps where it is.
 
 - Pick a face (its center), an edge, a hole's rim (its center), a line, arc or circle of a sketch, a sketch point or an
   origin plane. Splines and other sketch curves can't be used.
-- Picking a line of a sketch runs the extrusion along it, at the line's length: *Direction* changes to **Flat**, *Turn* to 0° and
-  *Length from* to **Picked edges**. Change any of them to place it differently. Your own choices come back once no line is in the list.
+- The sketch doesn't have to be open: click any line, arc or circle of a sketch that shows, except construction lines. When one of
+  them belongs to a closed shape, the panel sets PhysCAD's selection filter to lines while you pick, as a click would take
+  the whole shape otherwise. Faces and origin planes can't be clicked then: hide the sketch, or set the filter to all yourself. The filter
+  goes back to all when you turn **+** off, start a PhysCAD tool, open a sketch or close the panel.
+- Picking a line of a sketch runs the extrusion along it, at the line's length: it starts with *Direction* **Flat** and *Turn* 0°, and
+  *Length from* changes to **Picked edges**, for as long as a line is in the list.
 - To run an extrusion along a body's edge, choose *Direction* **Flat** and *Length from* **Picked edges**: it then
   spans it from end to end.
 - *Length from*: **Set length** uses the *Length* box for all of them; **Picked edges** gives each extrusion the length of
   the straight edge or sketch line it's on. Anything else picked has no length to match and uses the *Length* box.
+- To place on a corner, pick it with PhysCAD's selection filter set to points.
+- An edge or corner uses the flat face beside it that faces up most. Pick another face beside it as well to use that one.
+
+**Frame group**, at the top of the panel, puts everything that Create makes in one [group](#frame-groups). For a **New group**, type its name in *Group name*,
+or leave that empty to have it numbered. Choosing a group you have already [lists its extrusions](#changing-extrusions), with whatever you had picked added to them.
+
+## Changing extrusions
+
+Choose a group under *Frame group*, or click any extrusion in it, in the model or under Bodies: the panel lists all of the group's extrusions under *Geometry*,
+as they were when you made them, each with its own profile, length and orientation. Clicking one opens the panel if it isn't open yet (not with
+several selected, or a PhysCAD tool in use). An extrusion that's in no group is listed by itself.
+
+- Click an item in the list, or an extrusion in the model, to show its settings.
+- *Change for* says what a change to the profile, its measurements or its length applies to: **All frames** or **Only this one**. It starts on
+  *Only this one* if their profiles differ. *Orientation* is always each one's own; **Apply to all** gives it to the rest.
+- Click a sketch line, edge, face or origin plane to add a frame there to the group. The **×** takes a new one off again.
+- **Move** places one on something else: the next thing you click, which can be another extrusion. The rest of the group stays where it is. For an extrusion
+  in no group, just click its new place; you only need **Move** to put it on another extrusion.
+- **Update** saves it all, as one step for Undo. Until then the model previews it: the one shown under *Orientation* as it will be, with
+  any new ones, and the others that change drawn over what they are now. Changes not saved are lost when you go on to another group.
+- **New frame** goes back to making new ones.
+- To delete an extrusion, delete it in PhysCAD. To take one out of its group, use the [Frame groups](#frame-groups) panel.
+- For one made by an earlier version, the panel works out what it's on. If it can't, the list says so, and it stays where it is until you move it.
+
+## Orientation
+
+Each extrusion has an orientation of its own. Click an item in the *Geometry* list, or click it again in the model, and **Orientation** shows its name
+and settings; the item is also selected in the model, to show which one it is. A change applies to that item only. **Apply to all** gives every
+item in the list the same settings. The next thing picked starts with the settings last given to one of its sort: a sketch line, or anything else.
+A face picked along with edges or corners only says which way is out, so it has none.
+
+- *Direction*: **Out** of the face, **In** through it, or **Flat** along it with the profile's top (+Y) side out.
+- *Turn* rotates it about the way out.
 - *Along length* chooses the point along the extrusion that is placed: its **Start**, **Middle** or **End**. On an edge or a sketch
   line it goes at the middle. Lying **Flat** at a set length, it lines up with the same point of the line instead, start to start.
-  To place on a corner, pick it with PhysCAD's selection filter set to points.
-- An edge or corner uses the flat face beside it that faces up most. Pick another face beside it as well to use that one.
-- *Direction*: **Out** of the face, **In** through it, or **Flat** along it with the profile's top (+Y) side out.
-  *Turn* rotates it about the way out.
+- The reference point, in the profile.
 
 The reference point is the point of the extrusion that lands there. Click it in the preview (a corner,
 a midpoint, a hole's or cavity's center, or the center of a channel's opening, level with the outer face; scroll to
@@ -71,6 +105,30 @@ end of the length. It stays put when the size is edited later, so the extrusion 
 An extrusion placed on a body gets a rigid joint to it, and follows that body. One placed on an origin plane, or on a
 sketch that isn't on a body's face, is fixed in space, with no joint. Neither follows later changes to a sketch's points
 or lines, and a length taken from an edge or line is set once: edit the extrusion to change it.
+
+## Frame groups
+
+A group keeps frames together, such as the sides of one table, and they then move as one. **Frame groups**, the second toolbar button, opens
+a panel that lists every group with its frames, each with its profile and length, and the frames that are in no group.
+
+- To make one, select two or more frames in the model (Ctrl-click for more than one) and press **Group**. Or choose
+  *Frame group* in the Frames panel before **Create**: **New group** puts everything that Create makes in one group, under the name you give it, and choosing
+  an existing group lists its frames, to change them or add to them.
+- Click a group's name to change it. **Select** selects its frames in the model, **Add selected** adds the selected ones that are in no
+  group, **×** takes a frame out, and **Ungroup** takes the group away but keeps its frames.
+- A frame can be in one group only, and a group needs at least two frames.
+- If a frame of a group is deleted, PhysCAD marks the group as failed. **Repair** in the panel leaves the deleted one out.
+
+In the timeline, a group is one tile with the Frames icon and the group's name. Double-click it to open the group in the Frames panel. To keep it one tile,
+the plugin moves the group's own steps next to each other whenever you change the group, but never any other step. Some can't be moved: if you cut into
+a frame, say, and then add one that stands on something made after the cut, the tile holds the steps that can be together and the rest stay beside it.
+A group made with an earlier version gets its tile the next time you change it. A step that you lock, or put in a timeline group of your own, stays there.
+
+Each group is one of PhysCAD's Rigid Groups. That is the last step in its tile, and a row in the browser's **Other** tab, in a folder called
+*Frames*, where you can rename it or move it to another folder. If you rename the *Frames* folder, the next group makes a new one.
+Double-clicking the row opens PhysCAD's own editor for what the group holds, which works too. Rigid Groups made with PhysCAD's own tool aren't listed in the panel.
+
+The plugin needs the permission to change the view and the selection for the folder and for **Select**.
 
 ## Drawing a sketch
 
@@ -118,7 +176,7 @@ install it the same way. If PhysCAD asks whether to replace the build with an ol
 - plugin.json: its name, id, permissions, panels and the "extrusion" feature.
 - build.js: the geometry. main.js: the commands, input checks and the format of a profile (`section`).
 - profiles.json: the standard tube and pipe sizes; main.js says how it's laid out. Tests: `node --test`.
-- panel.html / panel.js: the panel.
+- panel.html / panel.js: the panel. groups.html / groups.js: the Frame groups panel.
 - physcad-plugin.d.ts: the plugin API's types. main.js and panel.js point at it
   (`/// <reference path="./physcad-plugin.d.ts" />`), and jsconfig.json tells the editor about them,
   so VS Code (or another editor that reads jsconfig.json) offers `physcad.` and its docs as you type.
@@ -132,4 +190,4 @@ Writing it in TypeScript: put the .ts files in src/, compile them to main.js and
 (e.g. `tsc` with a tsconfig.json whose files include physcad-plugin.d.ts), and keep src/ out of the plugin
 with devIgnore (it already is).
 
-A newer PhysCAD may add to the API: make a new project then to get its physcad-plugin.d.ts.
+A newer PhysCAD may add to the API, but it doesn't update physcad-plugin.d.ts here: after updating PhysCAD, run `mise run update-types`.

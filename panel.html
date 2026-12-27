@@ -8,7 +8,14 @@
   #preview .dot { fill: currentColor; fill-opacity: .6; }
   #preview .near { fill: none; stroke: #4f9cff; stroke-width: 2; vector-effect: non-scaling-stroke; }
   #preview .chosen { fill: #ff9f2e; }
+  hr { margin: 8px 0; border: 0; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
   #geometry { margin: 8px 0; padding: 6px 12px; border: solid color-mix(in srgb, currentColor 18%, transparent); border-width: 1px 0; }
+  #orientation { margin: 8px 0; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); padding-top: 6px; }
+  #orientation header { display: flex; align-items: center; gap: 6px; margin: 0 12px; }
+  #orientation h3 { flex: 1; margin: 0; font-size: inherit; font-weight: 600; text-transform: uppercase; }
+  #subject { margin: 4px 12px 6px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #editing { display: flex; align-items: center; gap: 6px; margin: 4px 12px 6px; }
+  #editing span { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
   #geometry header { display: flex; align-items: center; gap: 6px; }
   #geometry h3 { flex: 1; margin: 0; font-size: inherit; font-weight: 600; text-transform: uppercase; }
   #pick[aria-pressed=true] { color: #4f9cff; box-shadow: inset 0 0 0 1px #4f9cff; }
@@ -18,46 +25,63 @@
   #picked li { display: flex; align-items: center; gap: 8px; padding: 3px 0 3px 8px; }
   #picked li + li { border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
   #picked li::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 1px; background: #4f9cff; }
-  #picked span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #picked li.active { background: color-mix(in srgb, #4f9cff 22%, transparent); box-shadow: inset 2px 0 0 #4f9cff; }
+  #picked .item, #picked span { flex: 1; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+  #picked span { opacity: .7; }
+  #picked button[aria-pressed=true]:not(.item) { color: #4f9cff; box-shadow: inset 0 0 0 1px #4f9cff; }
   #picked button { padding: 0 8px; border: 0; background: none; box-shadow: none; }
-  pc-row select { width: 100%; min-width: 0; font: inherit; }
+  pc-row select, pc-row input { width: 100%; min-width: 0; font: inherit; }
   /* PhysCAD's own lists have these, but its panel styles leave them out: without them an open list is light text on white. */
   select option { background-color: var(--panel-solid); color: var(--text); }
   select option:disabled { color: var(--text-faint); }
 </style></head>
 <body>
-  <pc-row label="Create as" id="outputRow"><pc-segmented id="output" value="body"><button value="sketch">Sketch</button><button value="body">Body</button></pc-segmented></pc-row>
-  <pc-row label="Standard"><select id="group0" aria-label="Standard"></select></pc-row>
+  <header id="editing" hidden><span></span><button id="fresh">New frame</button></header>
+  <div id="placement">
+    <pc-row label="Frame group" id="groupRow"><select id="group" aria-label="Frame group"></select></pc-row>
+    <pc-row label="Group name" id="groupNameRow" hidden><input id="groupName" type="text" maxlength="80" aria-label="Group name"></pc-row>
+    <pc-row label="Place on" id="onRow"><pc-segmented id="on" value="origin"><button value="origin">Origin</button><button value="picked">Picked geometry</button></pc-segmented></pc-row>
+  </div>
+  <pc-row label="Profile"><select id="group0" aria-label="Profile"></select></pc-row>
   <pc-row label="Type" hidden><select id="group1" aria-label="Type"></select></pc-row>
   <pc-row label="Size" hidden><select id="group2" aria-label="Size"></select></pc-row>
-  <pc-row label="Profile" hidden><select id="section" aria-label="Profile"></select></pc-row>
-  <pc-row label="Slot" class="slotted"><pc-segmented id="profile" value="t"><button value="t">T-slot</button><button value="v">V-slot</button></pc-segmented></pc-row>
-  <pc-row label="Series" class="slotted"><pc-segmented id="series" value="20"><button value="20">20</button><button value="30">30</button><button value="40">40</button></pc-segmented></pc-row>
-  <pc-row label="Columns (X)" class="slotted"><pc-number id="columns" kind="number" value="1" min="1" max="4" step="1"></pc-number></pc-row>
-  <pc-row label="Rows (Y)" class="slotted"><pc-number id="rows" kind="number" value="1" min="1" max="4" step="1"></pc-number></pc-row>
-  <pc-row label="Length" id="lengthRow"><pc-number id="length" kind="length" value="100" min="0.1" max="6000"></pc-number></pc-row>
-  <pc-row label="Length from" id="lengthFromRow" hidden><pc-segmented id="lengthFrom" value="set"><button value="set">Set length</button><button value="picked">Picked edges</button></pc-segmented></pc-row>
-  <pc-row label="Center bore" class="slotted"><pc-number id="bore" kind="length" value="4.2" min="0" max="13" step="0.1"></pc-number></pc-row>
+  <pc-row label="Section" hidden><select id="section" aria-label="Section"></select></pc-row>
+  <hr>
+  <pc-row label="Create as" id="outputRow"><pc-segmented id="output" value="body"><button value="sketch">Sketch</button><button value="body">Body</button></pc-segmented></pc-row>
+  <div id="details" hidden>
+    <pc-row label="Change for" id="scopeRow" hidden><pc-segmented id="scope" value="all"><button value="all">All frames</button><button value="one">Only this one</button></pc-segmented></pc-row>
+    <pc-row label="Slot" class="slotted"><pc-segmented id="profile" value="t"><button value="t">T-slot</button><button value="v">V-slot</button></pc-segmented></pc-row>
+    <pc-row label="Series" class="slotted"><pc-segmented id="series" value="20"><button value="20">20</button><button value="30">30</button><button value="40">40</button></pc-segmented></pc-row>
+    <pc-row label="Columns (X)" class="slotted"><pc-number id="columns" kind="number" value="1" min="1" max="4" step="1"></pc-number></pc-row>
+    <pc-row label="Rows (Y)" class="slotted"><pc-number id="rows" kind="number" value="1" min="1" max="4" step="1"></pc-number></pc-row>
+    <pc-row label="Length" id="lengthRow"><pc-number id="length" kind="length" value="100" min="0.1" max="6000"></pc-number></pc-row>
+    <pc-row label="Length from" id="lengthFromRow" hidden><pc-segmented id="lengthFrom" value="set"><button value="set">Set length</button><button value="picked">Picked edges</button></pc-segmented></pc-row>
+    <pc-row label="Center bore" class="slotted"><pc-number id="bore" kind="length" value="4.2" min="0" max="13" step="0.1"></pc-number></pc-row>
+  </div>
   <div id="bodyOptions">
-    <pc-row label="Place on" id="onRow"><pc-segmented id="on" value="origin"><button value="origin">Origin</button><button value="picked">Picked geometry</button></pc-segmented></pc-row>
     <pc-row label="Generate along" id="bodyPlaneRow"><pc-segmented id="bodyPlane" value="XY"><button value="XY">XY</button><button value="XZ">XZ</button><button value="YZ">YZ</button></pc-segmented></pc-row>
     <section id="geometry" hidden>
       <header><h3>Geometry</h3><button id="pick" aria-pressed="true" aria-label="Pick geometry" title="Pick geometry: click it in the model to add it">+</button><button id="clear">Clear</button></header>
       <button id="count" aria-expanded="true" aria-controls="picked"><span></span><span class="toggle"></span></button>
       <ul id="picked"></ul>
     </section>
-    <pc-row label="Direction" id="directionRow"><pc-segmented id="direction" value="out"><button value="out">Out</button><button value="in">In</button><button value="flat">Flat</button></pc-segmented></pc-row>
-    <pc-row label="Turn" id="turnRow"><pc-number id="turn" kind="angle" value="0" step="90"></pc-number></pc-row>
     <p class="hint note" id="bodyHint"></p>
-    <pc-row label="Along length" id="alongRow"><pc-segmented id="along" value="start"><button value="start">Start</button><button value="middle">Middle</button><button value="end">End</button></pc-segmented></pc-row>
   </div>
   <div id="sketchOptions" hidden>
     <pc-row label="Place in"><pc-segmented id="target" value="new"><button value="new">New sketch</button><button value="existing">Existing sketch</button></pc-segmented></pc-row>
     <pc-row label="Generate along" id="planeRow"><pc-segmented id="plane" value="XY"><button value="XY">XY</button><button value="XZ">XZ</button><button value="YZ">YZ</button><button value="pick">Picked</button></pc-segmented></pc-row>
     <p class="hint note" id="placeHint"></p>
   </div>
-  <svg id="preview" role="img" aria-label="Profile preview: click a point to use it as the reference point"></svg>
-  <p class="hint note" id="refHint"></p>
+  <section id="orientation" hidden>
+    <header><h3>Orientation</h3><button id="toAll" title="Give every item in the list this orientation">Apply to all</button></header>
+    <p id="subject" aria-live="polite"></p>
+    <pc-row label="Direction" id="directionRow"><pc-segmented id="direction" value="out"><button value="out">Out</button><button value="in">In</button><button value="flat">Flat</button></pc-segmented></pc-row>
+    <pc-row label="Turn" id="turnRow"><pc-number id="turn" kind="angle" value="0" step="90"></pc-number></pc-row>
+    <p class="hint note" id="orientHint"></p>
+    <pc-row label="Along length" id="alongRow"><pc-segmented id="along" value="start"><button value="start">Start</button><button value="middle">Middle</button><button value="end">End</button></pc-segmented></pc-row>
+    <svg id="preview" role="img" aria-label="Profile preview: click a point to use it as the reference point"></svg>
+    <p class="hint note" id="refHint"></p>
+  </section>
   <div class="actions"><button id="openSketch" hidden>Open sketch</button><button class="primary" id="make">Create</button></div>
   <script src="build.js"></script>
   <script src="panel.js"></script>

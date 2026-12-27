@@ -22,6 +22,11 @@ declare namespace PhysCAD {
     /** JSON schema of its arguments (shown to AI agents when the person offers this plugin's commands to the AI). */
     params?: object;
     /**
+     * Its new timeline steps become one tile with the plugin's icon (see `timeline`): a double-click opens
+     * `panel` (default: the first in plugin.json "ui") with the command's arguments as the group's `data`.
+     */
+    group?: boolean | { name?: string; panel?: string };
+    /**
      * Runs in the plugin's main script. What it changes in the model is one Undo step named with the
      * plugin. Return plain data. `ctx`: this run's Cancel signal and progress (see RunContext).
      */
@@ -81,6 +86,15 @@ declare namespace PhysCAD {
    */
   interface TracePointChain { closed?: boolean; tip: [number, number, number][] }
 
+  /** A group of timeline steps the plugin made (physcad.timeline.groups, and a panel's physcad.panel.group). */
+  interface PluginGroupInfo {
+    id: string;
+    name: string;
+    /** Its steps' feature ids, in the timeline's order. */
+    features: string[];
+    /** What it was made with (`data`; for a command registered with `group`, the command's arguments). */
+    data: any;
+  }
   /** A plugin feature in the document (physcad.features.get / list, and a panel's physcad.panel.feature). */
   interface PluginFeatureInfo {
     id: string;
@@ -284,8 +298,21 @@ declare namespace PhysCAD {
       /** This plugin's features in the open document. */
       list(): Promise<PluginFeatureInfo[]>;
     };
-    /** In a panel only. `feature`: the feature it was opened to edit (a double-click on its tile, or Edit in its menu), else null. */
-    panel?: { readonly id: string; readonly feature: PluginFeatureInfo | null; close(): Promise<true>;
+    /**
+     * The timeline steps this plugin made, shown as one tile with the plugin's icon ("model.write"). A double-click
+     * on it (or Edit in its menu) opens the plugin's panel with `physcad.panel.group`. Any group the plugin makes
+     * with the timeline.group command is one of these too.
+     */
+    timeline: {
+      /** Group steps side by side in the timeline: the group's id. `data`: your own settings, plain JSON, 64 KB at most, kept in the file. `panel`: the panel that opens (default: the first in plugin.json "ui"). */
+      group(ids: string[], opts?: { name?: string; panel?: string; data?: unknown } & DocOptions): Promise<string>;
+      /** Change one of this plugin's groups: what isn't given stays. One undo step. */
+      updateGroup(id: string, changes: { name?: string; panel?: string; data?: unknown }, opts?: DocOptions): Promise<string>;
+      /** This plugin's groups in the open document. */
+      groups(): Promise<PluginGroupInfo[]>;
+    };
+    /** In a panel only. `group`: the group of steps it was opened to edit, else null. `feature`: the feature it was opened to edit (a double-click on its tile, or Edit in its menu), else null. */
+    panel?: { readonly id: string; readonly feature: PluginFeatureInfo | null; readonly group: PluginGroupInfo | null; close(): Promise<true>;
       /** What the plugin's main code sends with physcad.ui.sendToPanel. Returns a function that stops listening. */
       onMessage(fn: (data: any) => void): () => void };
   }
