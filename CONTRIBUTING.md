@@ -19,6 +19,18 @@ This runs every `tests/*.test.mjs` with Node's own test runner. They check the g
 main.js against a stand-in for PhysCAD, and the files plugin.json names. They don't cover how PhysCAD draws it or
 how the panel behaves, so try those in PhysCAD. GitHub runs the tests on each pull request and each push to `main`.
 
+## Plugin API types
+
+physcad-plugin.d.ts describes PhysCAD's plugin API to your editor. PhysCAD writes it only when it makes a new plugin project, so after
+updating PhysCAD, bring it up to date:
+
+```sh
+mise run update-types
+```
+
+This takes the types from the PhysCAD installed on your computer; `--app <path>` says where that is if it isn't found, and `--check` only
+tells you whether the file is out of date. Look through `git diff physcad-plugin.d.ts` for what is new. The plugin doesn't need the file to run.
+
 ## Pull request builds
 
 GitHub also builds the plugin from each pull request, when it is opened and each time it is updated, and attaches the package to the

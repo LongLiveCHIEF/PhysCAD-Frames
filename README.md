@@ -185,4 +185,4 @@ Writing it in TypeScript: put the .ts files in src/, compile them to main.js and
 (e.g. `tsc` with a tsconfig.json whose files include physcad-plugin.d.ts), and keep src/ out of the plugin
 with devIgnore (it already is).
 
-A newer PhysCAD may add to the API: make a new project then to get its physcad-plugin.d.ts.
+A newer PhysCAD may add to the API, but it doesn't update physcad-plugin.d.ts here: after updating PhysCAD, run `mise run update-types`.
