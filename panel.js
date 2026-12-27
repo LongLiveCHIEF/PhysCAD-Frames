@@ -1001,7 +1001,13 @@ $("openSketch").addEventListener("click", () => physcad.commands.run("sketch.edi
   activate();
   picks = (await physcad.model.selection()).selection ?? [];
   // Opened for an extrusion: from its timeline tile, or because it was selected.
-  const id = physcad.panel.feature?.id ?? (await physcad.commands.run("frameToEdit", {}))?.id;
+  // Or for a group, from its tile.
+  const tile = physcad.panel.group, group = tile && (await readGroups()).find((g) => g.id === tile.data?.group && g.frames.length);
+  if (group) {
+    await follow();
+    await (adding = adding.then(() => load(group)));
+  }
+  const id = !group && (physcad.panel.feature?.id ?? (await physcad.commands.run("frameToEdit", {}))?.id);
   if (id) {
     await follow();
     await (adding = adding.then(() => editFrame(id)));

@@ -350,6 +350,7 @@ async function place(params, args) {
 
 // ---- Changing an extrusion: its profile, and what it's placed on. One placed on a body is held there by its joint,
 // any other has its place in its own settings (poses).
+// Each frame group shows as one tile in the timeline: see tidyTile, further down.
 const readDocument = async () => JSON.parse((await physcad.commands.run("document.getJson", {})).json);
 const featureOf = (body) => body.split(/[:.]/)[0];
 const jointOf = (features, id) => features.find((f) => f.type === "joint" && !f.group && f.alone === "a" && f.a?.body === id);
@@ -506,7 +507,7 @@ physcad.commands.register({
       // New ones are made again when it's tried again.
       for (const id of ids) await deleteFrame(id).catch(() => {});
       throw e;
-    }
+    } finally { await tidyTiles([group], items.map((item) => item.id)); }
     return { ids };
   },
 });
@@ -801,7 +802,7 @@ physcad.commands.register({
         await previewFrames(args.id, [args]);
         return { id: args.id, ...params };
       }
-      const changed = await changeFrame(params, args);
+      const changed = await changeFrame(params, args).finally(() => tidyTiles([], [args.id]));
       const { error } = await physcad.features.get(args.id);
       if (error) throw new Error(error);
       const { poses, placed, ...last } = changed;
@@ -826,8 +827,9 @@ physcad.commands.register({
 // Groups frames just made: { group: its id }, or null for a new group of only one, which can't be.
 async function groupNew(ids, { group, groupName }) {
   if (!group) return {};
-  if (group !== "new") return { group: await changeGroup(group, { add: ids }) };
-  return { group: ids.length > 1 ? await createGroup(ids, groupName) : null };
+  const id = group !== "new" ? await changeGroup(group, { add: ids }) : ids.length > 1 ? await createGroup(ids, groupName) : null;
+  await tidyTiles([id]);
+  return { group: id };
 }
 
 // An arc is kept as three points on it: its center is as far from each.
@@ -976,6 +978,94 @@ async function changeGroup(id, { name, add = [], remove = [] }) {
   return id;
 }
 
+// ---- A group's tile. PhysCAD can show steps that are side by side in the timeline as one tile, which opens the Frames panel. A
+// group's are its frames, their joints and the group's own step. What is made or changed later can be apart from them, so after each
+// change they are brought together again, where nothing needs them to be in another order. Only they are moved, never other steps.
+
+const idsIn = ({ component, name, ...step }) => new Set(JSON.stringify(step).match(/\w+/g));
+/** Whether step b uses what step a made, going by the ids in it. */
+const uses = (b, a) => b.component === a.id || idsIn(b).has(a.id);
+/** Whether a step reaches whatever is there before it: a cut or a join that doesn't say of which bodies, or something done to a whole component. */
+const reachesAll = (step, inside) => (!!step.operation && step.operation !== "new" && !step.targets?.length) || inside.some((c) => idsIn(step).has(c));
+
+/** The order of the steps with these ones side by side, or null if that can't be. inside: the components they're in. tileOf: which other tile a step is in, if any. */
+function sideBySide(steps, ids, inside, tileOf) {
+  const own = steps.filter((f) => ids.includes(f.id)), start = steps.indexOf(own[0]), end = steps.indexOf(own.at(-1)) + 1;
+  const range = steps.slice(start, end), others = range.filter((f) => !own.includes(f));
+  let best = null;
+  for (let k = 0; k <= others.length; k++) { // the first k of the others go before them, the rest after
+    const [a, b] = [others[k - 1], others[k]];
+    if (a && b && tileOf(a) && tileOf(a) === tileOf(b)) continue;
+    let moved = 0;
+    const fits = own.every((p) => {
+      const at = range.indexOf(p), over = others.slice(0, k).filter((f) => range.indexOf(f) > at), back = others.slice(k).filter((f) => range.indexOf(f) < at);
+      if (over.length || back.length) moved++;
+      return ![...over, ...back].some((f) => reachesAll(f, inside)) && !over.some((f) => uses(f, p)) && !back.some((f) => uses(p, f));
+    });
+    if (fits && (!best || moved < best.moved)) best = { moved, after: (a ?? steps[start - 1])?.id };
+  }
+  if (!best) return null;
+  const order = steps.map((f) => f.id).filter((id) => !ids.includes(id));
+  order.splice(best.after ? order.indexOf(best.after) + 1 : 0, 0, ...own.map((f) => f.id));
+  return order;
+}
+/** What moves these steps, one by one, to where they are in the new order. */
+function movesTo(order, now, ids) {
+  const ops = [];
+  now = [...now];
+  // Each goes right behind the one before it in the new order.
+  for (const id of order.filter((x) => ids.includes(x))) {
+    const from = now.indexOf(id), before = order[order.indexOf(id) - 1];
+    now.splice(from, 1);
+    const index = before ? now.indexOf(before) + 1 : 0;
+    now.splice(index, 0, id);
+    if (index !== from) ops.push({ op: "moveFeature", id, index });
+  }
+  return ops;
+}
+const tileOfGroup = (tiles, group) => tiles.find((t) => t.plugin?.id === physcad.plugin.id && (t.plugin.data?.group === group || t.items.includes(group)));
+
+async function tidyTile(id) {
+  const { features, featureGroups: tiles = [], components = [], rollback } = await readDocument();
+  const group = (await readGroups()).groups.find((g) => g.id === id), tile = tileOfGroup(tiles, id);
+  if (!group || tile?.locked || (rollback ?? null) !== null) return;
+  // Not those that the person locked, or put in a tile of their own.
+  const elsewhere = (f) => tiles.find((t) => t !== tile && t.items.includes(f.id))?.id;
+  const parts = features.filter((f) => !f.locked && !elsewhere(f)
+    && (f.id === id || group.frames.some((frame) => frame.id === f.id || jointOf(features, frame.id)?.id === f.id))).map((f) => f.id);
+  const inside = new Set(), up = (c) => { if (c && !inside.has(c)) { inside.add(c); up(components.find((x) => x.id === c)?.parent); } };
+  for (const f of features) if (parts.includes(f.id)) up(f.component);
+  // All of them, or else as many as can be: the last ones first, as the group's own step is there.
+  let ids, order = null;
+  for (let size = parts.length; size > 1 && !order; size--) {
+    for (let from = parts.length - size; from >= 0 && !order; from--) {
+      ids = parts.slice(from, from + size);
+      order = sideBySide(features, ids, [...inside], elsewhere);
+    }
+  }
+  if (!order) return;
+  const was = features.map((f) => f.id), moves = movesTo(order, was, ids);
+  if (!moves.length && tile && String(tile.items) === String(ids)) {
+    if (tile.name !== group.name) await physcad.timeline.updateGroup(tile.id, { name: group.name });
+    return;
+  }
+  const failing = async () => (await physcad.model.document()).timeline.filter((f) => f.state === "error").map((f) => f.id), failed = await failing();
+  const apart = (t) => t ? [{ op: "ungroupFeatures", id: t.id }] : [], run = (ops) => physcad.commands.run("edit.applyOps", { ops });
+  await run([...apart(tile), ...moves, { op: "groupFeatures", ids, name: group.name, plugin: { panel: "panel", data: { group: id } } }]);
+  if (moves.length && (await failing()).some((f) => !failed.includes(f))) {
+    const now = await readDocument();
+    await run([...apart(tileOfGroup(now.featureGroups ?? [], id)), ...movesTo(was, now.features.map((f) => f.id), ids)]);
+  }
+}
+/** Tidies the tiles of these groups, and of the ones these frames are in. A tile only shows a group: without one it works as well. */
+async function tidyTiles(ids, frames = []) {
+  if (!physcad.timeline) return; // an older PhysCAD
+  try {
+    const { groups } = await readGroups();
+    for (const { id } of groups.filter((g) => ids.includes(g.id) || g.frames.some((f) => frames.includes(f.id)))) await tidyTile(id);
+  } catch (e) { console.warn(`The timeline tile wasn't updated: ${e.message}`); }
+}
+
 physcad.commands.register({
   id: "frameGroups",
   title: "Frame Groups",
@@ -995,7 +1085,11 @@ physcad.commands.register({
     required: ["frames"],
     additionalProperties: false,
   },
-  run: async ({ frames, name }) => ({ id: await createGroup(frames, name) }),
+  run: async ({ frames, name }) => {
+    const id = await createGroup(frames, name);
+    await tidyTiles([id]);
+    return { id };
+  },
 });
 physcad.commands.register({
   id: "frameGroupChange",
@@ -1012,7 +1106,11 @@ physcad.commands.register({
     required: ["id"],
     additionalProperties: false,
   },
-  run: async ({ id, ...changes }) => ({ id: await changeGroup(id, changes) }),
+  run: async ({ id, ...changes }) => {
+    await changeGroup(id, changes);
+    await tidyTiles([id]);
+    return { id };
+  },
 });
 physcad.commands.register({
   id: "frameGroupDissolve",
@@ -1021,7 +1119,9 @@ physcad.commands.register({
   params: { type: "object", properties: { id: { type: "string", description: "The group's id" } }, required: ["id"], additionalProperties: false },
   run: async ({ id }) => {
     groupById((await readGroups()).groups, id);
+    const tile = physcad.timeline && tileOfGroup((await readDocument()).featureGroups ?? [], id);
     await physcad.commands.run("assembly.dissolve", { id });
+    if (tile && !tile.locked) await physcad.commands.run("timeline.ungroup", { id: tile.id });
     return { id };
   },
 });

@@ -119,7 +119,12 @@ a panel that lists every group with its frames, each with its profile and length
 - A frame can be in one group only, and a group needs at least two frames.
 - If a frame of a group is deleted, PhysCAD marks the group as failed. **Repair** in the panel leaves the deleted one out.
 
-Each group is one of PhysCAD's Rigid Groups. It is a step in the timeline, and a row in the browser's **Other** tab, in a folder called
+In the timeline, a group is one tile with the Frames icon and the group's name. Double-click it to open the group in the Frames panel. To keep it one tile,
+the plugin moves the group's own steps next to each other whenever you change the group, but never any other step. Some can't be moved: if you cut into
+a frame, say, and then add one that stands on something made after the cut, the tile holds the steps that can be together and the rest stay beside it.
+A group made with an earlier version gets its tile the next time you change it. A step that you lock, or put in a timeline group of your own, stays there.
+
+Each group is one of PhysCAD's Rigid Groups. That is the last step in its tile, and a row in the browser's **Other** tab, in a folder called
 *Frames*, where you can rename it or move it to another folder. If you rename the *Frames* folder, the next group makes a new one.
 Double-clicking the row opens PhysCAD's own editor for what the group holds, which works too. Rigid Groups made with PhysCAD's own tool aren't listed in the panel.
 
