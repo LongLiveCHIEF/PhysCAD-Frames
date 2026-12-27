@@ -4,6 +4,31 @@ Changes to Frames, newest version first. Versions follow
 [Semantic Versioning](https://semver.org) and commits follow
 [Conventional Commits](https://www.conventionalcommits.org), in the layout Commitizen uses.
 
+## [0.6.0](https://github.com/LongLiveCHIEF/PhysCAD-Frames/compare/v0.5.0...v0.6.0) (2026-12-27)
+
+### Feat
+
+* add standard steel tube, steel pipe and PVC pipe profiles ([ea1b7a3](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/ea1b7a38c1ca2678ebe84fc7ba968ed47fdfc259))
+* choose the profile first in the Frames panel ([dea63e9](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/dea63e95b85e4139db2b22688fa9095414191bc3))
+* edit an extrusion and its placement by selecting it ([22998b7](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/22998b706e39eae5f812371dc2633ed136c11c20))
+* keep frames together in named frame groups ([bac147c](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/bac147c05ef1bdc9490f595621e157dd40a8bc9b))
+* load a whole frame group into the Frames panel to change it ([ce37db7](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/ce37db7ce60c8e1620a0637f6d001f16cbe18d0c))
+* orient each picked extrusion on its own and name frame groups ([502d621](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/502d62105063304fcc2e93d9a17e240fc4d40ca4))
+* pick sketch lines without opening the sketch ([207a317](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/207a3173bd7143ac5ac5429cbfa93855251f7e6e))
+* show each frame group as one tile in the timeline ([8d0556a](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/8d0556ac060c2f8e025b4f7a0a5ad2da3fb0d681))
+* trim frames with miter and butt joints ([c93b82a](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/c93b82a9fb7ea7659f0818475503d541825d5944))
+
+### Fix
+
+* make the profile lists readable in the dark and light looks ([de5955d](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/de5955d5340a0efa308341c9d3d86ef9d2043598))
+* open the Trim frames panel on the last joint made, not on None ([9a9384b](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/9a9384b643bbf45542c98ea73defd7874653104d))
+* preview trims in the model, and undo them when the panel closes ([9cf0fe0](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/9cf0fe025ce22fff3bf275d3943c828d45367749))
+* remove previews left in the model after the Frames panel closes ([0c64ee6](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/0c64ee61893b160de01de0d5182de74f050afdaf))
+
+### Revert
+
+* trim frames with miter and butt joints ([8e43813](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/8e438130b2830db05251e09ff187671b8041d562))
+
 ## [0.5.0](https://github.com/LongLiveCHIEF/PhysCAD-Frames/compare/v0.4.0...v0.5.0) (2026-12-25)
 
 ### ⚠ BREAKING CHANGES
