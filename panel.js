@@ -20,16 +20,25 @@ let picks = []; // what is selected in PhysCAD now
 
 const show = (params) => { for (const f of FIELDS) if (params?.[f] != null) $(f).value = params[f]; };
 // ---- Which profile: the T-slot and V-slot extrusions, which have choices of their own, or a section (main.js
-// says what one is) picked from the lists: a standard, a type and a size, then one profile of that size.
+// says what one is) picked from the lists: a standard, a type and a size, then one section of that size. The panel
+// starts without one, and hides what depends on it until it's chosen.
 const EXTRUSION = "Aluminum extrusion";
 const LEVELS = [0, 1, 2].map((i) => $(`group${i}`));
 let sections = []; // every profile that can be picked, as { id, name, group }
 let section = null; // the one in use, whole; null: an extrusion
 let loading = Promise.resolve();
+let unlisted = null; // the one last used, if this computer's lists don't have it
+const chosen = () => !!section || LEVELS[0].value === EXTRUSION;
 
-function fill(select, values, chosen) {
-  select.replaceChildren(...values.map(([value, text]) => new Option(text, value)));
-  if (values.some(([value]) => value === chosen)) select.value = chosen;
+/** Fills a list. Until something in it is chosen it asks for that, unless `only` and there's a single thing to choose. */
+function fill(select, values, value, prompt, only = true) {
+  select.replaceChildren(...values.map(([v, text]) => new Option(text, v)));
+  if (values.some(([v]) => v === value)) select.value = value;
+  else if (values.length > 1 || !only) {
+    const ask = new Option(prompt, "", true, true);
+    ask.disabled = true;
+    select.prepend(ask);
+  }
   select.closest("pc-row").hidden = !values.length;
 }
 /** Fills the lists to match a profile, or what is chosen in them (from the top down to the one just changed). */
@@ -38,15 +47,15 @@ function showSections(group = LEVELS.map((s) => s.value), id = $("section").valu
   LEVELS.forEach((select, i) => {
     const names = [...new Set(within.map((s) => s.group[i]).filter(Boolean))];
     if (!i) names.unshift(EXTRUSION);
-    fill(select, names.map((n) => [n, n]), group[i]);
+    fill(select, names.map((n) => [n, n]), group[i], ["Choose a profile", "Choose a type", "Choose a size"][i], i > 0);
     within = within.filter((s) => s.group[i] === (select.value || undefined));
   });
-  fill($("section"), within.map((s) => [s.id, s.name]), id);
+  fill($("section"), within.map((s) => [s.id, s.name]), id, "Choose a section");
 }
 async function useSection(id) {
   if (!id) section = null;
   else if (section?.id !== id) {
-    const found = await physcad.commands.run("frameProfile", { id });
+    const found = unlisted?.id === id ? unlisted : await physcad.commands.run("frameProfile", { id });
     if ($("section").value !== id) return; // another was picked meanwhile
     section = found;
   }
@@ -143,6 +152,7 @@ let near = null, unit = 1; // unit: mm per pixel
 let zoom = 1, view = [0, 0], shown = ""; // view: the SVG point in the middle
 let middleOf = [0, 0]; // the profile's own middle, in the SVG
 function draw() {
+  if (!chosen()) return;
   const loops = profileLoops(), [[x0, x1], [y0, y1]] = boxAround(loops[0]), W = x1 - x0, H = y1 - y0;
   middleOf = [(x0 + x1) / 2, -(y0 + y1) / 2];
   candidates = referencePoints(loops);
@@ -425,6 +435,7 @@ async function whereIs(plane) {
 }
 let framed = {}; // the axes of a sketch on the plane picked last: { key, frame }
 async function wanted() {
+  if (!chosen()) return null;
   if (!sketching()) return onPicked() ? geometry.length ? placing() : null : held ? null : onOrigin();
   const left = already !== null && pickSet(picks) === already; // selected since before switching here
   if ($("target").value === "existing") {
@@ -537,6 +548,7 @@ function layout() {
   for (const row of document.querySelectorAll(".slotted")) row.hidden = !!section;
   const sketch = sketching(), existing = $("target").value === "existing";
   $("outputRow").hidden = !!feature;
+  $("details").hidden = $("orientation").hidden = !chosen();
   // With every length taken from what's picked, there's none to set; lying along it, no end to choose either.
   const matched = onPicked() && $("lengthFrom").value === "picked" && geometry.length > 0 && pickedPlaces().every(isStraight);
   const p = onPicked() ? activePick() : null;
@@ -545,8 +557,7 @@ function layout() {
   $("lengthFromRow").hidden = !onPicked();
   $("alongRow").hidden = sketch || spans;
   $("sketchOptions").hidden = !sketch;
-  $("bodyOptions").hidden = sketch || !!feature;
-  $("onRow").hidden = !!feature;
+  $("placement").hidden = $("bodyOptions").hidden = sketch || !!feature;
   $("groupNameRow").hidden = $("group").value !== "new";
   $("bodyPlaneRow").hidden = !!feature || onPicked();
   showGeometry();
@@ -559,7 +570,7 @@ function layout() {
   const points = pickedPoints().length;
   $("openSketch").hidden = !(sketch && existing && !points && pickedSketch());
   make.textContent = feature ? "Update" : !sketch ? "Create" : existing ? "Insert" : "Create sketch";
-  make.disabled = onPicked() ? !pickedPlaces().length : sketch && (existing ? !points : $("plane").value === "pick" && !pickedPlane());
+  make.disabled = !chosen() || (onPicked() ? !pickedPlaces().length : sketch && (existing ? !points : $("plane").value === "pick" && !pickedPlane()));
   $("placeHint").textContent = existing
     ? points ? `${points} sketch point${points > 1 ? "s" : ""} picked: one profile goes on each.`
       : "In an open sketch, pick the points to place the profile on (Ctrl-click for more than one)."
@@ -669,8 +680,9 @@ $("openSketch").addEventListener("click", () => physcad.commands.run("sketch.edi
   section = last?.section ?? null;
   sections = await physcad.commands.run("frameProfiles").catch((e) => { fail(e); return []; });
   // One that isn't in the lists on this computer can still be kept.
-  if (section && !sections.some((s) => s.id === section.id)) sections.push(section);
-  showSections(section?.group ?? [EXTRUSION], section?.id);
+  if (section && !sections.some((s) => s.id === section.id)) sections.push(unlisted = section);
+  if (!feature) section = null; // what is remembered is its measurements, not the choice itself
+  showSections(feature ? section?.group ?? [EXTRUSION] : [], section?.id);
   if (feature) {
     show(feature.params);
     if (feature.params.reference) reference = { at: feature.params.reference };

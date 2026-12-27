@@ -21,10 +21,11 @@ when nothing is picked to place on or the panel is closed.
 
 ## Tube and pipe
 
-*Standard* chooses between the aluminum extrusions and the standard profiles. Pick a *Type*, a *Size* and then the *Profile*,
-which sets the wall:
+*Profile* chooses between the aluminum extrusions and the standard profiles. For a standard one, pick a *Type*, a *Size* and then the
+*Section*, which sets the wall. The panel opens with no profile chosen, and its measurements, *Orientation* and the preview show once
+one is. The measurements start as you last used them.
 
-| Standard | Types |
+| Profile | Types |
 | --- | --- |
 | AISC | Square, rectangular and round HSS, and steel pipe (Std, x-Strong, xx-Strong) |
 | ANSI / ASTM | Square and rectangular mechanical tube (A513), PVC pipe (D1785, schedule 40 and 80) |
@@ -63,7 +64,7 @@ extrusion: editing one keeps where it is.
 - To place on a corner, pick it with PhysCAD's selection filter set to points.
 - An edge or corner uses the flat face beside it that faces up most. Pick another face beside it as well to use that one.
 
-**Frame group**, under *Place on*, puts everything that Create makes in one [group](#frame-groups). For a **New group**, type its name in *Group name*,
+**Frame group**, at the top of the panel, puts everything that Create makes in one [group](#frame-groups). For a **New group**, type its name in *Group name*,
 or leave that empty to have it numbered.
 
 ## Orientation
