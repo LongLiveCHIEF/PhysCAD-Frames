@@ -4,6 +4,12 @@ Changes to Frames, newest version first. Versions follow
 [Semantic Versioning](https://semver.org) and commits follow
 [Conventional Commits](https://www.conventionalcommits.org), in the layout Commitizen uses.
 
+## [0.7.0](https://github.com/LongLiveCHIEF/PhysCAD-Frames/compare/v0.6.0...v0.7.0) (2026-12-27)
+
+### Feat
+
+* make frames from any sketch in the document, in any material ([847bbee](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/847bbeebcf236ac0af8a1e5f56fe08ac6e40654b))
+
 ## [0.6.0](https://github.com/LongLiveCHIEF/PhysCAD-Frames/compare/v0.5.0...v0.6.0) (2026-12-27)
 
 ### Feat
