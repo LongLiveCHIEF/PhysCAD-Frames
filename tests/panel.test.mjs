@@ -1,0 +1,190 @@
+// Runs the Frames panel's scripts with a stand-in for its page and for PhysCAD, on the sketches of basic.physcad.
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+import vm from "node:vm";
+import { plain, read } from "./load.mjs";
+
+const PROFILE = "+Provide from sketch";
+const doc = JSON.parse(read("tests/basic.physcad"));
+const triangle = doc.features.find((f) => f.name === "Triangle");
+const materials = [
+  { id: "aluminum-6061", name: "Aluminum 6061-T6", category: "Metal" }, { id: "oak", name: "Red Oak", category: "Wood" },
+  { id: "custom-mine", name: "Mine", category: "Metal" },
+];
+
+/** As much of an element as the panel uses. */
+class Element {
+  constructor(tag = "div") { Object.assign(this, { tag, hidden: false, disabled: false, children: [], on: {}, textContent: "", own: "" }); }
+  get options() { return this.children.flatMap((c) => (c.tag === "optgroup" ? c.children : [c])); }
+  get value() { return this.tag === "select" ? this.options.find((o) => o.selected)?.value ?? this.options[0]?.value ?? "" : this.own; }
+  set value(v) { if (this.tag === "select") for (const o of this.options) o.selected = o.value === v; else this.own = v; }
+  replaceChildren(...all) { this.children = all; }
+  append(...all) { this.children.push(...all); }
+  prepend(...all) { this.children.unshift(...all); }
+  addEventListener(name, fn) { (this.on[name] ??= []).push(fn); }
+  fire(name, event = {}) { for (const fn of this.on[name] ?? []) fn(event); }
+  closest() { return (this.row ??= new Element("pc-row")); }
+  querySelectorAll() { return []; }
+  getBoundingClientRect() { return { width: 316, height: 216 }; }
+  getScreenCTM() { return { inverse: () => null }; }
+  setAttribute(name, value) { this[name] = value; }
+  get firstElementChild() { return this.children[0]; }
+  classList = { toggle() {} };
+  focus() {}
+}
+
+let $, ask, commands, sketches, stored, toasts;
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
+async function open() {
+  const elements = {};
+  $ = (id) => (elements[id] ??= new Element());
+  const html = read("panel.html");
+  for (const [, tag, id] of html.matchAll(/<([\w-]+)[^>]*? id="(\w+)"/g)) elements[id] = new Element(tag);
+  for (const [, id, value] of html.matchAll(/ id="(\w+)"[^>]*? value="([^"]*)"/g)) $(id).value = /^[\d.]+$/.test(value) ? Number(value) : value;
+  $("editing").append(new Element());
+  $("count").append(new Element(), new Element());
+  commands = [];
+  const answers = {
+    "document.get": () => ({ timeline: [...sketches.map(({ id, name, suppressed }) => ({ id, name, suppressed, type: "sketch" })), { id: "f25", type: "extrude", name: "Extrude 1" }] }),
+    "sketch.get": ({ sketch }) => sketches.find((s) => s.id === sketch),
+    "material.list": () => ({ materials }),
+    frameProfiles: () => [{ id: "p", name: "Pipe 2 Std", group: ["AISC", "Pipe", "2 in"] }],
+    frameGroups: () => ({ groups: [] }),
+    extrusionPreview: () => ({ id: null, missing: 0 }),
+    aluminumExtrusionGenerator: () => ({ id: "f90" }),
+    pickLines: () => ({ lines: false }),
+    ...ask,
+  };
+  const context = vm.createContext({
+    document: {
+      getElementById: $, createElement: (tag) => new Element(tag), querySelectorAll: () => [], documentElement: $("page"), activeElement: null,
+    },
+    Option: class extends Element { constructor(text, value, _, selected = false) { super("option"); Object.assign(this, { text, own: value, selected }); } },
+    DOMPoint: class { constructor(x, y) { this.x = x; this.y = y; } matrixTransform() { return this; } },
+    ResizeObserver: class { observe() {} }, requestAnimationFrame() {}, setInterval() {}, setTimeout, console,
+    physcad: {
+      units: () => "mm", panel: {}, events: { on() {} },
+      storage: { get: async (k) => stored[k], set: async (k, v) => { stored[k] = plain(v); } },
+      ui: { toast: async (text) => { toasts.push(text); }, workspace: async () => "model" },
+      model: { selection: async () => ({ selection: [] }) }, document: { current: async () => ({ id: "d1" }) },
+      features: { list: async () => [], endPreview: async () => {} },
+      commands: { run: async (id, args = {}) => { commands.push([id, plain(args)]); return plain(answers[id]?.(args) ?? null); } },
+    },
+  });
+  for (const [, src] of html.matchAll(/<script src="([^"]+)"/g)) vm.runInContext(read(src), context, { filename: src });
+  await settle();
+}
+async function choose(id, value) { $(id).value = value; $(id).fire("change"); await settle(); }
+const names = (id) => $(id).options.map((o) => o.text);
+const made = () => commands.filter(([id]) => id === "aluminumExtrusionGenerator").map(([, args]) => args);
+
+beforeEach(async () => {
+  sketches = plain(doc.features.filter((f) => f.type === "sketch"));
+  stored = {}; toasts = []; ask = {};
+  await open();
+});
+
+test("the profile list ends with the choice to provide one from a sketch, and its lists show only then", async () => {
+  assert.equal(names("group0").at(-1), PROFILE);
+  assert.ok($("sketchRow").hidden && $("materialRow").hidden);
+  await choose("group0", PROFILE);
+  assert.ok(!$("sketchRow").hidden && !$("materialRow").hidden);
+  assert.ok($("group1").row.hidden && $("section").row.hidden && $("orientation").hidden && $("make").disabled);
+  await choose("group0", "Aluminum extrusion");
+  assert.ok($("sketchRow").hidden && $("materialRow").hidden && !$("orientation").hidden);
+});
+
+test("every sketch of the document can be chosen, and every material of PhysCAD, by kind", async () => {
+  sketches.push({ id: "f99", name: "Off", suppressed: true, entities: [] });
+  await choose("group0", PROFILE);
+  assert.deepEqual(names("sketch"), ["Choose a sketch", "Basic", "Triangle"]);
+  assert.deepEqual($("material").children.map((g) => [g.label, g.children.map((o) => o.value)]), [["Metal", ["aluminum-6061", "custom-mine"]], ["Wood", ["oak"]]]);
+  assert.equal($("material").value, "aluminum-6061");
+});
+
+test("Triangle becomes a frame of the material chosen, which is remembered", async () => {
+  await choose("group0", PROFILE);
+  await choose("sketch", triangle.id);
+  assert.ok(!$("orientation").hidden && !$("make").disabled);
+  await choose("material", "oak");
+  $("make").fire("click");
+  await settle();
+  const [{ section }] = made();
+  assert.deepEqual([section.id, section.name, section.material], [`sketch:${triangle.id}`, "Triangle", "oak"]);
+  assert.equal(section.loops.flat().length, triangle.entities.length);
+  assert.deepEqual(toasts, []);
+  await open();
+  await choose("group0", PROFILE);
+  assert.equal($("material").value, "oak");
+});
+
+test("the preview shows all of the sketch, and any of its points can be the reference point", async () => {
+  // Far from the profile, so it's only shown if everything is.
+  const far = Math.max(...triangle.entities.flatMap((e) => [e.a[0], e.b[0]])) + 100;
+  const sketch = sketches.find((s) => s.id === triangle.id), corner = triangle.entities[0].a;
+  sketch.entities.push({ kind: "line", a: corner, b: [far, 0], construction: true }, { kind: "point", p: [far, 70] });
+  await choose("group0", PROFILE);
+  await choose("sketch", triangle.id);
+  assert.match($("preview").innerHTML, /class="guide"/);
+  const [x, y, w, h] = $("preview").viewBox.split(" ").map(Number);
+  const ends = triangle.entities.flatMap((e) => [e.a, e.b]), mid = [0, 1].map((k) => (Math.min(...ends.map((p) => p[k])) + Math.max(...ends.map((p) => p[k]))) / 2);
+  for (const at of [...ends, [far, 0], [far, 70]]) {
+    const [u, v] = [at[0] - mid[0], at[1] - mid[1]];
+    assert.ok(u >= x && u <= x + w && -v >= y && -v <= y + h, `${at} isn't in view`);
+    $("preview").fire("click", { clientX: u, clientY: -v });
+    await settle();
+    $("make").fire("click");
+    await settle();
+    const { reference } = made().at(-1);
+    assert.ok(Math.hypot(reference[0] - u, reference[1] - v) < 1e-5, `${at} can't be used: got ${reference}`);
+  }
+});
+
+test("a sketch that can't be a profile says why, and makes nothing", async () => {
+  await choose("group0", PROFILE);
+  await choose("sketch", sketches.find((s) => s.name === "Basic").id);
+  assert.ok(!$("sketchHint").hidden && /gap at|More than two/.test($("sketchHint").textContent));
+  assert.ok($("make").disabled && $("orientation").hidden);
+  await choose("sketch", triangle.id);
+  assert.ok($("sketchHint").hidden && !$("make").disabled);
+});
+
+test("a document without sketches says so", async () => {
+  sketches = [];
+  await choose("group0", PROFILE);
+  assert.match($("sketchHint").textContent, /no sketches/);
+});
+
+test("a new frame is made from the sketch as it is then", async () => {
+  await choose("group0", PROFILE);
+  await choose("sketch", triangle.id);
+  sketches.find((s) => s.id === triangle.id).entities = [{ kind: "circle", c: [5, 5], r: 7 }];
+  $("make").fire("click");
+  await settle();
+  assert.deepEqual(made()[0].section.loops, [[{ circle: [0, 0, 7] }]]);
+});
+
+test("a frame being changed keeps its copy of the profile until the sketch is chosen again", async () => {
+  const section = { format: 1, id: `sketch:${triangle.id}`, name: "Triangle", group: [], loops: [[{ circle: [0, 0, 3] }]], material: "oak" };
+  ask = {
+    frameToEdit: () => ({ id: "f50" }),
+    framePlacements: () => ({ frames: [{ id: "f50", name: "Frame", params: { section, length: 100, along: "start", reference: [0, 0] }, placed: { picks: [{ type: "plane", plane: "XY" }], direction: "out", turn: 0 } }] }),
+    framesPreview: () => ({ shown: {}, unseen: 0 }), framesUpdate: () => ({ ids: [] }),
+  };
+  await open();
+  assert.equal($("group0").value, PROFILE);
+  assert.deepEqual([$("sketch").options.find((o) => o.selected).text, $("material").value], ["Triangle (as in this frame)", "oak"]);
+  assert.equal($("make").textContent, "Update");
+  assert.ok($("make").disabled); // nothing has changed
+  await choose("sketch", triangle.id);
+  assert.ok(!$("make").disabled);
+  $("make").fire("click");
+  await settle();
+  const [, { items }] = commands.find(([id]) => id === "framesUpdate");
+  assert.equal(items[0].section.loops.flat().length, triangle.entities.length);
+  assert.equal(items[0].section.material, "oak");
+});
+
+test("there's nothing left to save, import or export profiles with", () => {
+  assert.doesNotMatch(read("panel.html") + read("panel.js"), /[Yy]our own profiles|FrameProfile"|physcad\.files|\b(Import|Export|Share)/);
+});

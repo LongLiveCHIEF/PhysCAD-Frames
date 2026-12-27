@@ -174,6 +174,24 @@ test("nothing changes when one can't be placed, and new ones aren't left behind 
   assert.deepEqual(plain(features), before);
 });
 
+test("a frame changed to a sketch's profile, or to another material for it, is given that material, and otherwise keeps its own", async () => {
+  const given = [], set = answers["material.set"];
+  answers["material.set"] = ({ material }) => { given.push(material); };
+  try {
+    const section = { format: 1, id: "sketch:s", name: "Bar", loops: [[{ circle: [0, 0, 5] }]], material: "oak" };
+    const { ids: [id] } = await generate({ picks: [line("a")] });
+    given.length = 0;
+    await run("framesUpdate", { items: [{ id, section }] });
+    assert.deepEqual(given, ["oak"]);
+    await run("framesUpdate", { items: [{ id, section, length: 50 }] });
+    assert.deepEqual(given, ["oak"]);
+    await run("framesUpdate", { items: [{ id, section: { ...section, material: "pvc" }, picks: [line("b")] }] });
+    assert.deepEqual(given, ["oak", "pvc"]);
+    await run("framesUpdate", { items: [{ id, series: "30" }] });
+    assert.deepEqual(given, ["oak", "pvc"]);
+  } finally { answers["material.set"] = set; }
+});
+
 test("a change that fails leaves it as it was", async () => {
   const { ids: [id] } = await generate({ picks: [line("a")] }), before = plain(features);
   broken = true;

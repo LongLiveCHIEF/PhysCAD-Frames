@@ -9,12 +9,13 @@ const SERIES = { 20: { bore: 4.2, maxBore: 6 }, 30: { bore: 6.8, maxBore: 10 }, 
 // ---- Profiles other than the extrusions above: a feature keeps the whole profile as its `section`, so it
 // rebuilds the same on any computer, whatever that has in its lists. A section is plain data, mm:
 //   format    1
-//   id        a stable id, unique among all profiles: "aisc-pipe:2:Std"
+//   id        a stable id, unique among all profiles: "aisc-pipe:2:Std". One read out of a sketch has the sketch's: "sketch:f26"
 //   name      what it's called: "Pipe 2 Std". The body is named after it
 //   group     where the panel lists it, up to 3 levels: [standard, type, size]
 //   loops     closed loops of curves ({ line }, { arc: [start, through, end] } or { circle }), each curve
 //             starting where the one before ends: the outline first, then any holes in it
 //   points    optional, more reference points: [{ at: [x, y], label }]
+//   guides    optional, curves that are only shown with it, a sketch's construction geometry: as in loops, or { through: points }
 //   material  optional, material.list's id for new bodies; without it they're given none
 const SECTION_FORMAT = 1;
 
@@ -24,7 +25,7 @@ function checkedSection(section) {
   const meets = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-3;
   if (!section || typeof section !== "object") throw bad(physcad.tx("it isn't a profile"));
   if (section.format !== SECTION_FORMAT) throw bad(physcad.tx("it's in a format this version doesn't know"));
-  const { id, name, group = [], loops, points = [], material } = section;
+  const { id, name, group = [], loops, points = [], guides = [], material } = section;
   const text = (t) => typeof t === "string" && t.length > 0 && t.length <= 200;
   if (!text(id) || !text(name) || !Array.isArray(group) || group.length > 3 || !group.every(text)) throw bad(physcad.tx("its id, name or group is missing or wrong"));
   if (material !== undefined && !text(material)) throw bad(physcad.tx("its material must be a material's id"));
@@ -41,19 +42,23 @@ function checkedSection(section) {
     if (!loop.every((c, i) => Array.isArray(curves[i]) && curves[i].length === (c.line ? 2 : 3) && curves[i].every(point))) throw bad(physcad.tx("one of its lines or arcs is wrong"));
     if (!curves.every((c, i) => meets(c[c.length - 1], curves[(i + 1) % curves.length][0]))) throw bad(physcad.tx("one of its loops isn't closed"));
   }
-  const checkedOne = { format: SECTION_FORMAT, id, name, group, loops, ...(points.length ? { points } : {}), ...(material ? { material } : {}) };
+  const guide = ({ line, arc, circle, through } = {}) => (circle ? circle.length === 3 && circle.every(Number.isFinite)
+    : [[line, 2], [arc, 3], [through, through?.length]].some(([p, n]) => Array.isArray(p) && p.length > 1 && p.length === n && p.every(point)));
+  if (!Array.isArray(guides) || !guides.every((g) => guide(g ?? undefined))) throw bad(physcad.tx("one of its construction curves is wrong"));
+  const checkedOne = { format: SECTION_FORMAT, id, name, group, loops, ...(points.length ? { points } : {}), ...(guides.length ? { guides } : {}), ...(material ? { material } : {}) };
   // A feature's settings can be 64 KB in all.
   if (JSON.stringify(checkedOne).length > 48000) throw bad(physcad.tx("it has too many curves"));
   return checkedOne;
 }
 
-// A box that holds the outline: its curves' ends and the whole of any circle an arc is part of.
-function sectionBox({ loops: [outline] }) {
-  const pts = outline.flatMap((c) => {
-    if (c.line) return c.line;
+// A box that holds all of it: its curves' ends, the whole of any circle an arc is part of, and its points.
+function sectionBox({ loops, guides = [], points = [] }) {
+  const pts = [...loops.flat(), ...guides].flatMap((c) => {
+    if (c.line ?? c.through) return c.line ?? c.through;
     const [a, m, b] = c.arc ?? [], [x, y] = c.circle ?? arcCenter({ a, m, b }), r = c.circle?.[2] ?? Math.hypot(a[0] - x, a[1] - y);
     return Number.isFinite(r) ? [[x - r, y - r], [x + r, y + r]] : c.arc;
   });
+  pts.push(...points.map((p) => p.at));
   return [0, 1].map((k) => [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))]);
 }
 
@@ -143,9 +148,9 @@ function checkedPlace({ length = 100, reference = [0, 0], along = "start" }, [[x
 
 function checked(args) {
   if (args.section) {
-    const section = checkedSection(args.section), { points = [] } = section;
+    const section = checkedSection(args.section);
     // The profile's own origin and points may be off it.
-    const box = sectionBox(section).map(([min, max], k) => [Math.min(min, 0, ...points.map((p) => p.at[k])), Math.max(max, 0, ...points.map((p) => p.at[k]))]);
+    const box = sectionBox(section).map(([min, max]) => [Math.min(min, 0), Math.max(max, 0)]);
     return { section, ...checkedPlace(args, box) };
   }
   const { profile = "t" } = args;
@@ -162,7 +167,8 @@ function checked(args) {
 }
 
 // New bodies are given this material (material.list's id for Aluminum 6061-T6), or their section's own if it has
-// one. Not when one is edited: it may have been given another since.
+// one. Not when one is edited: it may have been given another since. But a profile from a sketch has its material chosen
+// with it, so that is given whenever it's a new choice.
 const MATERIAL = "aluminum-6061";
 async function setMaterial(body, { section }) {
   if (!section) return physcad.commands.run("material.set", { bodies: [body], material: MATERIAL });
@@ -171,6 +177,8 @@ async function setMaterial(body, { section }) {
   if (material) await physcad.commands.run("material.set", { bodies: [body], material })
     .catch(() => physcad.ui.toast(physcad.tx("The material {0} wasn't found, so none was set", material), "warning"));
 }
+const fromSketch = (section) => !!section?.id.startsWith("sketch:");
+const newMaterial = ({ section }, old) => fromSketch(section) && !(fromSketch(old.section) && old.section.material === section.material);
 
 // ---- Placing on picked geometry: each pick becomes a target { at, x, z, b?, offset?, turn?, length? }.
 // at, x and z: the place, which way x runs there and which way is out, in the document. b: the joint
@@ -400,6 +408,7 @@ async function changeFrame(params, args) {
   if (!picks) {
     const kept = { ...params, ...stays };
     await physcad.features.update(id, kept);
+    if (newMaterial(params, old)) await setMaterial(id, params);
     return kept;
   }
   const { target, own } = await onlyPlace(params, args), joint = jointOf(features, id), pose = poseOn(target);
@@ -437,6 +446,7 @@ async function changeFrame(params, args) {
     for (const undo of back.reverse()) await undo().catch(() => {});
     throw e;
   }
+  if (newMaterial(params, old)) await setMaterial(id, params);
   return own;
 }
 
@@ -770,7 +780,7 @@ physcad.events.on("panelClosed", ({ panel }) => {
 physcad.commands.register({
   id: "aluminumExtrusionGenerator",
   title: "Aluminum Extrusion",
-  description: "Generate a T-slot or V-slot aluminum extrusion running along +Z, its reference point on the origin; or, with picks, one placed by that point on each thing picked, rigidly jointed if that is on a body. With section, it's a standard steel tube, pipe or PVC pipe, or a profile of your own, instead. They go in the active component. New extrusions are Aluminum 6061-T6; others get their section's material.",
+  description: "Generate a T-slot or V-slot aluminum extrusion running along +Z, its reference point on the origin; or, with picks, one placed by that point on each thing picked, rigidly jointed if that is on a body. With section, it's a standard steel tube, pipe or PVC pipe, or a profile drawn in a sketch, instead. They go in the active component. New extrusions are Aluminum 6061-T6; others get their section's material.",
   params: {
     type: "object",
     properties: {

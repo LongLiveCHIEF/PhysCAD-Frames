@@ -1,9 +1,10 @@
 # Frames
 
 A PhysCAD plugin that makes T-slot or V-slot aluminum extrusions: 20, 30 or 40 mm series, 1 to 4 cells each way,
-any length up to 6000 mm, with an optional center bore. It also makes [standard steel tube and pipe and PVC pipe](#tube-and-pipe).
+any length up to 6000 mm, with an optional center bore. It also makes [standard steel tube and pipe and PVC pipe](#tube-and-pipe),
+and frames of [any profile you draw in a sketch](#a-profile-from-a-sketch).
 Each one is a single timeline feature; [click it to edit it](#changing-extrusions). New extrusions are given the material
-Aluminum 6061-T6; editing one keeps whatever material it has by then.
+Aluminum 6061-T6; editing one keeps whatever material it has by then, unless you choose another for a profile from a sketch.
 
 ![Two extrusions jointed to a plate: one standing on its corner, one lying flat along its edge](docs/jointed-extrusions.png)
 
@@ -21,7 +22,7 @@ when nothing is picked to place on or the panel is closed.
 
 ## Tube and pipe
 
-*Profile* chooses between the aluminum extrusions and the standard profiles. For a standard one, pick a *Type*, a *Size* and then the
+*Profile* chooses between the aluminum extrusions, the standard profiles and [a sketch](#a-profile-from-a-sketch). For a standard one, pick a *Type*, a *Size* and then the
 *Section*, which sets the wall. The panel opens with no profile chosen, and its measurements, *Orientation* and the preview show once
 one is. The measurements start as you last used them.
 
@@ -34,6 +35,25 @@ one is. The measurements start as you last used them.
 
 New steel ones are given the material Steel 1018, the nearest PhysCAD has to structural steel, and PVC ones PVC. A body
 keeps the whole profile it was made from, so it doesn't change if the lists do. Everything below works the same for all profiles.
+
+## A profile from a sketch
+
+To make frames of a profile that isn't listed, draw it in a sketch of the document, then:
+
+1. Under *Profile*, choose **+Provide from sketch**.
+2. Choose the sketch by its name under *Sketch*, and what the frames are made of under *Material*. That lists every material PhysCAD offers in
+   the document, your own included, and starts with the one you used last.
+
+The sketch has to draw one closed outline at full size, with any holes inside it, out of lines, arcs and circles, 400 at most. If it can't be used, the panel
+says why, such as where there's a gap. Construction geometry isn't part of the profile.
+
+*Orientation* shows the whole sketch, its construction geometry dashed. Any point of it can be the [reference point](#orientation), on the profile or not: ends and
+midpoints of lines, ends and centers of arcs, centers of circles, sketch points, and those of construction geometry. To place a frame by a point somewhere else, such as
+the sketch's origin, draw a sketch point there. *Center* is the middle of the profile's outline.
+
+Until you press **Create**, the profile follows changes to the sketch. A frame then keeps a copy, so it stays as it is when you change or delete the sketch. To bring one up to date,
+[select it](#changing-extrusions): *Sketch* says **(as in this frame)** for the copy it has. Choose the sketch there again, then press **Update**. Choosing another *Material* there
+changes the frame's material too.
 
 ## Placing a body
 
@@ -176,6 +196,7 @@ install it the same way. If PhysCAD asks whether to replace the build with an ol
 - plugin.json: its name, id, permissions, panels and the "extrusion" feature.
 - build.js: the geometry. main.js: the commands, input checks and the format of a profile (`section`).
 - profiles.json: the standard tube and pipe sizes; main.js says how it's laid out. Tests: `node --test`.
+- sketch.js: reads a profile out of a sketch. tests/basic.physcad: a document whose sketches the tests use.
 - panel.html / panel.js: the panel. groups.html / groups.js: the Frame groups panel.
 - physcad-plugin.d.ts: the plugin API's types. main.js and panel.js point at it
   (`/// <reference path="./physcad-plugin.d.ts" />`), and jsconfig.json tells the editor about them,
