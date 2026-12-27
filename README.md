@@ -39,7 +39,7 @@ keeps the whole profile it was made from, so it doesn't change if the lists do. 
 
 New bodies go in the active component.
 
-<img src="docs/panel-body.png" width="360" alt="The panel set to run a body along a picked sketch line, listed under Geometry">
+<img src="docs/panel-body.png" width="360" alt="The panel set to run a body along each of two picked sketch lines, listed under Geometry">
 
 **Place on: Origin** puts the reference point on the origin. *Generate along* chooses the plane the profile is on, and the
 length runs straight out of it: **XY** along +Z, **XZ** along −Y or **YZ** along +X. To change the plane later, make a new
