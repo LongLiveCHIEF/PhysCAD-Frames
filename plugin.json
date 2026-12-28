@@ -35,6 +35,7 @@
   ],
   "devIgnore": [
     ".mcp.json",
+    "*.autosave",
     "*.d.ts",
     "jsconfig.json",
     "tsconfig.json",
