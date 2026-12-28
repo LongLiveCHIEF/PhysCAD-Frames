@@ -49,7 +49,7 @@ says why, such as where there's a gap. Construction geometry isn't part of the p
 
 *Orientation* shows the whole sketch, its construction geometry dashed. Any point of it can be the [reference point](#orientation), on the profile or not: ends and
 midpoints of lines, ends and centers of arcs, centers of circles, sketch points, and those of construction geometry. To place a frame by a point somewhere else, such as
-the sketch's origin, draw a sketch point there. *Center* is the middle of the profile's outline.
+the sketch's origin, draw a sketch point there. The four corners of the box around the outline can be used too. *Center* is the middle of the profile's outline.
 
 Until you press **Create**, the profile follows changes to the sketch. A frame then keeps a copy, so it stays as it is when you change or delete the sketch. To bring one up to date,
 [select it](#changing-extrusions): *Sketch* says **(as in this frame)** for the copy it has. Choose the sketch there again, then press **Update**. Choosing another *Material* there
@@ -117,8 +117,8 @@ A face picked along with edges or corners only says which way is out, so it has 
   line it goes at the middle. Lying **Flat** at a set length, it lines up with the same point of the line instead, start to start.
 - The reference point, in the profile.
 
-The reference point is the point of the extrusion that lands there. Click it in the preview (a corner,
-a midpoint, a hole's or cavity's center, or the center of a channel's opening, level with the outer face; scroll to
+The reference point is the point of the extrusion that lands there. Click it in the preview (a corner, also where
+the profile is rounded or doesn't reach the corner of the box around it, a midpoint, a hole's or cavity's center, or the center of a channel's opening, level with the outer face; scroll to
 zoom), and use *Along length* to put it at the start, middle or
 end of the length. It stays put when the size is edited later, so the extrusion grows away from it.
 
@@ -157,7 +157,7 @@ The plugin needs the permission to change the view and the selection for the fol
 **Create as: Sketch** draws the profile in a new sketch, or on points picked in an existing one, by the same
 reference point. For a new sketch, *Generate along* chooses its plane: **XY**, **XZ**, **YZ**, or **Picked** for a flat face
 or plane selected in the model. The center of each channel's opening is drawn as a sketch point, to dimension from or place
-things on. A sketch is plain geometry: it doesn't follow the generator afterwards as a body does.
+things on, and so are the profile's four outer corners, the corners of the box around it, where no line or arc ends. A sketch is plain geometry: it doesn't follow the generator afterwards as a body does.
 
 ## Dimensions
 

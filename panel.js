@@ -200,6 +200,11 @@ function boxAround(loop) {
   const [x, y, r] = loop[0].circle ?? [], pts = r ? [[x - r, y - r], [x + r, y + r]] : pointsAlong(loop);
   return [0, 1].map((k) => [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))]);
 }
+/** The four corners of the box a profile just fits in, whether its outline reaches them or not. */
+function outerCorners(loops) {
+  const [[x0, x1], [y0, y1]] = boxAround(loops[0]);
+  return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+}
 const middle = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 function referencePoints(loops, of = read()) {
   const found = new Map();
@@ -222,10 +227,9 @@ function referencePoints(loops, of = read()) {
   } else if (of.section) {
     for (const { at, label } of of.section.points ?? []) add(at, label);
     add([0, 0], "Origin");
-    // Rounded corners and round profiles have no point of their own at these.
+    // Round profiles have no point of their own at these.
     for (const x of [x0, x1]) add([x, (y0 + y1) / 2], "Side");
     for (const y of [y0, y1]) add([(x0 + x1) / 2, y], "Side");
-    for (const x of [x0, x1]) for (const y of [y0, y1]) add([x, y], "Outer corner");
   }
   for (const [first] of loops) if (first.circle) add(first.circle.slice(0, 2), "Hole center");
   // The middle of each channel's opening, level with the outer face: in the gap, so not on the outline.
@@ -240,6 +244,8 @@ function referencePoints(loops, of = read()) {
     if (c.line) add(middle(...c.line), "Midpoint");
     if (c.arc) add(c.arc[1], "Arc midpoint");
   }
+  // Last, so only those that nothing else is at: rounded corners, say.
+  for (const at of outerCorners(loops)) add(at, "Outer corner");
   return [...found.values()];
 }
 
@@ -1036,12 +1042,14 @@ async function create(place, opts) {
 }
 
 async function insert() {
-  const existing = $("target").value === "existing";
+  const existing = $("target").value === "existing", loops = profileLoops();
+  const ends = loops.flat().flatMap((c) => c.line ?? (c.arc ? [c.arc[0], c.arc[2]] : []));
   // Read before the preview goes: undoing it can change what is selected.
   const args = {
     ...read(),
-    curves: profileLoops().flat(),
-    channels: referencePoints(profileLoops()).filter((p) => p.label === "Channel center").map((p) => p.at),
+    curves: loops.flat(),
+    channels: referencePoints(loops).filter((p) => p.label === "Channel center").map((p) => p.at),
+    corners: outerCorners(loops).filter((at) => !ends.some((p) => samePoint(p, at))), // a curve's end is a point already
     reference: reference.at,
     ...(existing
       ? { sketch: pickedPoints()[0].sketch, points: pickedPoints().map((p) => p.ref) }
