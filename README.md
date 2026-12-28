@@ -73,7 +73,8 @@ length runs straight out of it: **XY** along +Z, **XZ** along −Y or **YZ** alo
 - The sketch doesn't have to be open: click any line, arc or circle of a sketch that shows, except construction lines. When one of
   them belongs to a closed shape, the panel sets PhysCAD's selection filter to lines while you pick, as a click would take
   the whole shape otherwise. Faces and origin planes can't be clicked then: hide the sketch, or set the filter to all yourself. The filter
-  goes back to all when you turn **+** off, start a PhysCAD tool, open a sketch or close the panel.
+  goes back to all when you turn **+** off, start a PhysCAD tool, open a sketch or close the panel. After showing or hiding a sketch,
+  click in the model or move the pointer over the panel for the filter to follow.
 - Picking a line of a sketch runs the extrusion along it, at the line's length: it starts with *Direction* **Flat** and *Turn* 0°, and
   *Length from* changes to **Picked edges**, for as long as a line is in the list.
 - To run an extrusion along a body's edge, choose *Direction* **Flat** and *Length from* **Picked edges**: it then

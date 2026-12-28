@@ -23,7 +23,7 @@ function left(e) {
   e.children.forEach(left);
 }
 
-let $, document, names, commands, toasts, refuse;
+let $, document, names, commands, toasts, refuse, events;
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
 const frame = (id) => ({ id, name: names[id], profile: "T-slot" });
 const answers = {
@@ -35,11 +35,12 @@ beforeEach(async () => {
   const elements = {};
   $ = (id) => (elements[id] ??= new Element());
   document = { getElementById: $, createElement: (tag) => new Element(tag), documentElement: $("page"), activeElement: null };
-  names = { a: "Frame 1", b: "Frame 2", c: "Frame 3" }; commands = []; toasts = []; refuse = "";
+  names = { a: "Frame 1", b: "Frame 2", c: "Frame 3" }; commands = []; toasts = []; refuse = ""; events = {};
   load("src/panels/groups.js", {
     document,
     physcad: {
-      ui: { toast: async (text) => { toasts.push(text); } }, events: { on() {} },
+      ui: { toast: async (text) => { toasts.push(text); } }, events: { on: (name, fn) => { events[name] = fn; } },
+      features: { list: async () => Object.entries(names).map(([id, name]) => ({ id, name, params: {} })) },
       document: { current: async () => ({ id: "d1" }) }, model: { selection: async () => ({ selection: [] }) },
       commands: { run: async (id, args) => { commands.push([id, plain(args)]); return plain(answers[id](args) ?? null); } },
     },
@@ -99,6 +100,18 @@ test("pressing another frame's Rename while typing saves the first and goes on t
   press(next, "Rename");
   assert.equal(rows()[1].children[0].tag, "input");
   assert.deepEqual(names, { a: "Left", b: "Frame 2", c: "Frame 3" });
+});
+
+test("picking something in the model runs no command, which would close a menu there, unless the frames changed", async () => {
+  commands = [];
+  events.selectionChanged({ picks: [{ type: "face", body: "b", face: "x" }] });
+  await settle();
+  assert.deepEqual(commands, []);
+  assert.deepEqual(rows().map((r) => r.className), ["", "picked"]);
+  names.b = "Brace"; // in the timeline
+  events.selectionChanged({ picks: [] });
+  await settle();
+  assert.deepEqual(rows().map(nameIn), ["Frame 1", "Brace"]);
 });
 
 test("clicking a frame selects it by the command that doesn't open the Frames panel", async () => {

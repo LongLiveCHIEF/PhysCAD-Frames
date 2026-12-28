@@ -33,7 +33,7 @@ class Element {
   focus() {}
 }
 
-let $, ask, commands, sketches, stored, toasts, tick;
+let $, ask, commands, sketches, stored, toasts, tick, timers, events;
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
 async function open() {
   const elements = {};
@@ -43,7 +43,7 @@ async function open() {
   for (const [, id, value] of html.matchAll(/ id="(\w+)"[^>]*? value="([^"]*)"/g)) $(id).value = /^[\d.]+$/.test(value) ? Number(value) : value;
   $("editing").append(new Element());
   $("count").append(new Element(), new Element());
-  commands = [];
+  commands = []; timers = []; events = {};
   const answers = {
     "document.get": () => ({ timeline: [...sketches.map(({ id, name, suppressed }) => ({ id, name, suppressed, type: "sketch" })), { id: "f25", type: "extrude", name: "Extrude 1" }] }),
     "sketch.get": ({ sketch }) => sketches.find((s) => s.id === sketch),
@@ -61,9 +61,9 @@ async function open() {
     },
     Option: class extends Element { constructor(text, value, _, selected = false) { super("option"); Object.assign(this, { text, own: value, selected }); } },
     DOMPoint: class { constructor(x, y) { this.x = x; this.y = y; } matrixTransform() { return this; } },
-    ResizeObserver: class { observe() {} }, requestAnimationFrame() {}, setInterval: (fn, ms) => { if (ms === 500) tick = fn; }, setTimeout, console,
+    ResizeObserver: class { observe() {} }, requestAnimationFrame() {}, setInterval: (fn, ms) => { timers.push(fn); if (ms === 500) tick = fn; }, setTimeout, console,
     physcad: {
-      units: () => "mm", panel: {}, events: { on() {} },
+      units: () => "mm", panel: {}, events: { on: (name, fn) => { (events[name] ??= []).push(fn); } },
       storage: { get: async (k) => stored[k], set: async (k, v) => { stored[k] = plain(v); } },
       ui: { toast: async (text) => { toasts.push(text); }, workspace: async () => "model" },
       model: { selection: async () => ({ selection: [] }) }, document: { current: async () => ({ id: "d1" }) },
@@ -325,6 +325,38 @@ test("choosing another frame while a name is typed renames the one it was typed 
   await settle();
   assert.deepEqual(renames(), [{ id: "f50", name: "Post" }]);
   assert.equal($("name").value, "Frame 2");
+});
+
+const previews = () => commands.filter(([id]) => id === "extrusionPreview").length;
+const drafted = (length) => [{ id: "f9", name: "Preview", params: { length, draft: true } }];
+
+test("while a preview shows and geometry is picked, no command runs on a timer: it would close PhysCAD's right-click menus", async () => {
+  ask = { extrusionPreview: () => ({ id: "f9", missing: 0 }), features: () => drafted(100) };
+  await open();
+  await choose("group0", "Aluminum extrusion");
+  assert.ok(previews());
+  for (const on of ["origin", "picked"]) {
+    await choose("on", on);
+    commands = [];
+    for (let i = 0; i < 3; i++) { for (const fn of timers) fn(); await settle(); }
+    assert.deepEqual(commands, []);
+  }
+});
+
+test("a preview is shown again once the model has changed under it", async () => {
+  let list = drafted(100), timeline = "a";
+  ask = { extrusionPreview: () => ({ id: "f9", missing: 0 }), features: () => list, "document.get": () => ({ timeline: [{ id: timeline, params: { draft: true } }] }) };
+  await open();
+  await choose("group0", "Aluminum extrusion");
+  let before = previews();
+  list = drafted(50); timeline = "b"; // back to its first settings
+  await tick(); await settle();
+  assert.equal(previews(), before + 1);
+  before = previews();
+  timeline = "c"; // something else was changed, with a tool
+  for (const fn of events.toolChanged) fn({ tool: null });
+  await settle();
+  assert.equal(previews(), before + 1);
 });
 
 test("there's nothing left to save, import or export profiles with", () => {

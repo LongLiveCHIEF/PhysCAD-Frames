@@ -400,13 +400,15 @@ async function follow() {
   draftId = "?"; // a preview may have been left here
   return switched;
 }
+// PhysCAD closes an open right-click menu whenever one of its commands runs, also one that only reads, such as document.get (which
+// physcad.model.document() runs too). So nothing here may run one on a timer: document.current() and features.list() aren't commands.
 // PhysCAD has no event for switching documents, and the selection needn't change with it. Nor for changes to the
 // model, which put the draft back as it was first added: it's shown again then, once no tool is in use.
 let tool = null;
-physcad.events.on("toolChanged", (e) => { tool = e.tool; pickLines(); });
+physcad.events.on("toolChanged", (e) => { tool = e.tool; pickLines(); if (!tool) checkModel(); });
 
 // Lines of a closed shape can only be picked with PhysCAD's filter set to lines: pickLines in main.js does that where it's
-// needed. PhysCAD doesn't say when a sketch is shown, hidden or closed, so it's asked again every second while picking.
+// needed. PhysCAD doesn't say when a sketch is shown or hidden, so it's asked again with each click in the model, and when the pointer comes here.
 let lines = false, asking = null, again = false;
 function pickLines() {
   again = true;
@@ -425,19 +427,27 @@ function pickLines() {
   })();
 }
 const pickable = () => onPicked() && (editing ? !!placingFor || !editing.group || picking : picking); // whether a click in the model is used
-setInterval(() => { if (pickable()) pickLines(); }, 1000);
+let wasPickable = false;
+function followPicking() { if (pickable() !== wasPickable) { wasPickable = !wasPickable; pickLines(); } }
 physcad.events.on("workspaceChanged", pickLines);
 setInterval(async () => {
   const doc = (await physcad.document.current().catch(() => null))?.id;
   if (doc && home && doc !== home) return addPicked();
   if (editing) return checkEdited();
-  const before = model;
+  const before = own;
   if (!before || tool || previewing || working) return;
+  const now = await ownNow().catch(() => null);
+  if (now && now !== before && own === before) await checkModel();
+}, 500);
+/** Shows the draft again if the model has changed since. */
+async function checkModel() {
+  const before = model;
+  if (editing || !before || tool || previewing || working) return;
   const now = await modelNow().catch(() => null);
   if (!now || now === before || model !== before || tool || previewing || working) return;
   if (now.includes('"draft":true')) preview(true);
-  else { draftId = showing = model = null; layout(); } // undone or deleted: it stays away until the next change here
-}, 500);
+  else { draftId = showing = model = own = null; layout(); } // undone or deleted: it stays away until the next change here
+}
 
 // A picked sketch line is what the extrusion runs along, at the line's length. *Length from* goes back to what it was
 // once no line is left, unless it's been changed by hand meanwhile.
@@ -784,6 +794,7 @@ let adding = Promise.resolve(); // one at a time, in the order picked
 function addPicked() {
   adding = adding.then(async () => {
     if (await follow()) {
+      pickLines();
       already = pickSet((await physcad.model.selection()).selection ?? []);
       held = true;
     }
@@ -825,6 +836,8 @@ function remove(gone) {
 
 // ---- The preview in the model: a draft of what Create would make, kept up with the list and the choices.
 let model = null; // the timeline as it was when the draft was shown
+let own = null; // and this plugin's features: a change to the model takes the preview's settings off the draft
+const ownNow = async () => JSON.stringify((await physcad.features.list()).map(({ id, params, suppressed }) => [id, params, !!suppressed]));
 const modelNow = async () => {
   const { timeline } = await physcad.commands.run("document.get", {}, { docId: home });
   return JSON.stringify(timeline.map(({ state, message, bodies, ...rest }) => rest));
@@ -871,7 +884,7 @@ async function endPreview() {
   ending = true;
   try { await physcad.commands.run("extrusionPreview", {}, { docId: home }); }
   finally { setTimeout(() => { ending = false; if (sketching()) preview(); }, 150); }
-  draftId = showing = model = null;
+  draftId = showing = model = own = null;
   unseen = 0;
 }
 function preview(again = false) {
@@ -900,6 +913,7 @@ function preview(again = false) {
         draftId = id;
         unseen = missing;
         model = id && await modelNow();
+        own = id && await ownNow();
       }
     } catch (e) {
       // Refused because another document is in front now: the list is about to start again for that one.
@@ -986,6 +1000,7 @@ function orientHint() {
 }
 
 function layout() {
+  followPicking();
   for (const row of document.querySelectorAll(".slotted")) row.hidden = !!section;
   const sketch = sketching(), existing = $("target").value === "existing";
   $("outputRow").hidden = !!editing;
@@ -1037,6 +1052,7 @@ function picked(list) {
   const own = (list ?? []).filter((p) => !isDraft(p));
   if (list?.length && !own.length) return; // only the preview was clicked
   picks = own;
+  if (pickable()) pickLines();
   framed = {}; // a face may have moved since
   layout();
   if (!ending) addPicked();
@@ -1074,7 +1090,7 @@ async function showGroups(chosen = $("group").value) {
   $("groupName").placeholder = `Frame group ${n}`;
   $("groupNameRow").hidden = $("group").value !== "new";
 }
-document.documentElement.addEventListener("pointerenter", () => { showGroups().catch(() => {}); refreshSketches().catch(() => {}); }); // nobody asked for this
+document.documentElement.addEventListener("pointerenter", () => { showGroups().catch(() => {}); refreshSketches().catch(() => {}); if (pickable()) pickLines(); checkModel(); }); // nobody asked for this
 /** Makes bodies, in the group chosen. The next ones go in the same group. */
 async function create(place, opts) {
   const group = $("group").value, groupName = $("groupName").value.trim();

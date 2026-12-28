@@ -9,6 +9,7 @@ let home = null; // the document shown
 let groups = [], single = []; // as frameGroups gives them
 let selected = []; // the bodies selected in PhysCAD
 let problem = null; // why they couldn't be read: no document is open, say
+let made = ""; // this plugin's features when they were read
 let shown = "";
 let working = false;
 
@@ -115,7 +116,15 @@ function layout() {
   $("single").querySelector("ul").replaceChildren(...single.map((f) => frameRow(f)));
 }
 
-// PhysCAD doesn't say when the model changes, so it's read again whenever something is picked or the pointer comes here.
+// PhysCAD doesn't say when the model changes, so it's read again whenever the pointer comes here, or something is picked and
+// the frames have changed. Not with every pick: reading it runs a PhysCAD command, which closes a right-click menu that just opened.
+const madeNow = async () => JSON.stringify((await physcad.features.list()).filter((f) => !f.params.draft).map(({ id, name, params }) => [id, name, params]));
+async function picked({ picks = [] }) {
+  const same = await Promise.all([physcad.document.current(), madeNow()]).then(([doc, now]) => doc.id === home && now === made, () => false);
+  if (!same || reading || problem) return refresh();
+  selected = [...new Set(picks.map((p) => p.body).filter(Boolean))];
+  layout();
+}
 let stale = false, reading = null;
 function refresh() {
   stale = true;
@@ -125,6 +134,7 @@ function refresh() {
       while (stale) {
         stale = false;
         home = (await physcad.document.current()).id;
+        made = await madeNow();
         ({ groups, single } = await run("frameGroups", {}));
         const picks = (await physcad.model.selection()).selection ?? [];
         selected = [...new Set(picks.map((p) => p.body).filter(Boolean))];
@@ -148,7 +158,7 @@ async function change(act) {
 }
 
 $("create").addEventListener("click", () => { const frames = loose().map((f) => f.id); change(() => run("frameGroupCreate", { frames })); });
-physcad.events.on("selectionChanged", refresh);
+physcad.events.on("selectionChanged", picked);
 physcad.events.on("documentOpened", refresh);
 document.documentElement.addEventListener("pointerenter", refresh);
 refresh();
