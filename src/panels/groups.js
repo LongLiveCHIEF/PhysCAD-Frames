@@ -26,15 +26,40 @@ function button(text, title, act, disabled = false) {
   b.addEventListener("click", () => change(act));
   return b;
 }
-const select = (frames) => run("selection.set", { items: frames.map((f) => ({ type: "body", body: f.id })) });
+const select = (frames) => run("framesSelect", { frames: frames.map((f) => f.id) });
 function frameRow(f, group) {
   const row = element("li", "", { className: selected.includes(f.id) ? "picked" : "" });
   const name = button("", `Select ${f.name} in the model`, () => select([f]));
   name.className = "frame";
   name.append(f.name, " ", element("small", f.profile));
-  row.append(name);
+  const edit = element("button", "Rename", { title: `Rename ${f.name}`, disabled: working });
+  edit.setAttribute("aria-label", edit.title);
+  edit.addEventListener("click", () => rename(f, group, row));
+  row.append(name, edit);
   if (group && !f.fixed) row.append(button("\u00d7", `Take ${f.name} out of ${group.name}`, () => run("frameGroupChange", { id: group.id, remove: [f.id] })));
   return row;
+}
+/** Makes a frame's row a box to type its name in. Enter or leaving it saves the name, Escape doesn't. */
+function rename(f, group, row) {
+  const box = element("input", "", { type: "text", value: f.name, maxLength: 80 });
+  let done = false;
+  const finish = (save) => {
+    if (done) return; // taking the box away leaves it too
+    done = true;
+    const to = box.value.trim(), renamed = save && to && to !== f.name, drawn = shown === state();
+    if (renamed) for (const x of [f, ...single, ...groups.flatMap((g) => g.frames)]) if (x.id === f.id) x.name = to;
+    // Only this row is drawn again: a click on another one's button may be what left the box.
+    row.replaceWith(frameRow(f, group));
+    if (drawn) shown = state();
+    if (!renamed) return void refresh(); // what changed meanwhile isn't shown yet
+    run("feature.rename", { id: f.id, name: to }).catch(fail).then(refresh);
+  };
+  box.setAttribute("aria-label", `Name of ${f.name}`);
+  box.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === "Escape") finish(e.key === "Enter"); });
+  box.addEventListener("blur", () => finish(true));
+  row.replaceChildren(box);
+  box.focus();
+  box.select();
 }
 
 function groupSection(g) {
@@ -69,10 +94,11 @@ function groupSection(g) {
   return section;
 }
 
+const state = () => JSON.stringify([groups, single, selected, working, problem]); // all that is drawn
 function layout() {
   // Not under someone typing a name: leaving the box draws it.
   if (document.activeElement?.tagName === "INPUT" && !working) return;
-  const now = JSON.stringify([groups, single, selected, working, problem]);
+  const now = state();
   if (now === shown) return;
   shown = now;
   const more = loose(), taken = selected.length && groups.some((g) => g.frames.some((f) => selected.includes(f.id)));

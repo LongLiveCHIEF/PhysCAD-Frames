@@ -8,6 +8,7 @@ const change = (id, patch) => { features = features.map((f) => (f.id === id ? { 
 const add = (f) => { const id = `f${next++}`; features.push({ ...plain(f), id }); return id; };
 const answers = {
   "material.set": () => {},
+  "selection.set": ({ items }) => select(...items),
   "document.getJson": () => ({ json: JSON.stringify({ features, components: [] }) }),
   "sketch.get": ({ sketch }) => { const s = features.find((f) => f.id === sketch); return { entities: s.entities, frame: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] } }; },
   "inspect.body": () => ({ id: "plate", faces: [{ name: "top", surface: "plane", centroid: [5, 5, 10], normal: [0, 0, 1], xDir: [1, 0, 0] }], edges: [] }),
@@ -210,6 +211,17 @@ test("selecting one extrusion opens the panel on it, once", async () => {
   await select();
   await select({ type: "feature", id });
   assert.equal(opened, 2);
+});
+
+test("selecting one from the Frame groups panel doesn't open the panel, but selecting another in the model does", async () => {
+  const { id } = await generate({}), { id: other } = await generate({});
+  await run("framesSelect", { frames: [id] });
+  await run("framesSelect", { frames: [id, other] });
+  await run("framesSelect", { frames: [other] });
+  assert.equal(opened, 0);
+  await select({ type: "face", body: id, face: "x" });
+  assert.equal(opened, 1);
+  assert.deepEqual(await run("frameToEdit"), { id });
 });
 
 test("nothing opens for other bodies, several at once, a tool in use, or outside the model", async () => {

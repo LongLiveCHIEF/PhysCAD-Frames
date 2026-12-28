@@ -1155,6 +1155,19 @@ physcad.events.on("selectionChanged", async ({ picks = [] }) => {
   } catch { /* no document is open any more */ }
 });
 physcad.commands.register({
+  id: "framesSelect",
+  title: "Select Frames",
+  description: "Used by the Frame groups panel: select these extrusions in the model, without opening the Frames panel.",
+  params: { type: "object", properties: { frames: { type: "array", items: { type: "string" }, description: "Their feature ids" } }, required: ["frames"], additionalProperties: false },
+  run: async ({ frames }) => {
+    const before = selected;
+    selected = frames.length === 1 ? frames[0] : null; // so the selection isn't news to the above
+    try { await physcad.commands.run("selection.set", { items: frames.map((body) => ({ type: "body", body })) }); }
+    catch (e) { selected = before; throw e; }
+    return { frames };
+  },
+});
+physcad.commands.register({
   id: "frameToEdit",
   title: "Frame To Edit",
   description: "Used by the panel as it opens: the extrusion it was opened for, or null.",

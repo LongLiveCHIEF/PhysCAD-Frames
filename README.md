@@ -138,6 +138,8 @@ a panel that lists every group with its frames, each with its profile and length
   an existing group lists its frames, to change them or add to them.
 - Click a group's name to change it. **Select** selects its frames in the model, **Add selected** adds the selected ones that are in no
   group, **×** takes a frame out, and **Ungroup** takes the group away but keeps its frames.
+- Click a frame to select it in the model. That doesn't open the Frames panel, as clicking it in the model does.
+- **Rename**, next to a frame, turns its name into a box to type in. Enter or leaving the box saves the name, Escape leaves it as it was.
 - A frame can be in one group only, and a group needs at least two frames.
 - If a frame of a group is deleted, PhysCAD marks the group as failed. **Repair** in the panel leaves the deleted one out.
 
