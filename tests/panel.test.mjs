@@ -33,7 +33,7 @@ class Element {
   focus() {}
 }
 
-let $, ask, commands, sketches, stored, toasts;
+let $, ask, commands, sketches, stored, toasts, tick;
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
 async function open() {
   const elements = {};
@@ -61,13 +61,13 @@ async function open() {
     },
     Option: class extends Element { constructor(text, value, _, selected = false) { super("option"); Object.assign(this, { text, own: value, selected }); } },
     DOMPoint: class { constructor(x, y) { this.x = x; this.y = y; } matrixTransform() { return this; } },
-    ResizeObserver: class { observe() {} }, requestAnimationFrame() {}, setInterval() {}, setTimeout, console,
+    ResizeObserver: class { observe() {} }, requestAnimationFrame() {}, setInterval: (fn, ms) => { if (ms === 500) tick = fn; }, setTimeout, console,
     physcad: {
       units: () => "mm", panel: {}, events: { on() {} },
       storage: { get: async (k) => stored[k], set: async (k, v) => { stored[k] = plain(v); } },
       ui: { toast: async (text) => { toasts.push(text); }, workspace: async () => "model" },
       model: { selection: async () => ({ selection: [] }) }, document: { current: async () => ({ id: "d1" }) },
-      features: { list: async () => [], endPreview: async () => {} },
+      features: { list: async () => plain(ask.features?.() ?? []), endPreview: async () => {} },
       commands: { run: async (id, args = {}) => { commands.push([id, plain(args)]); return plain(answers[id]?.(args) ?? null); } },
     },
   });
@@ -217,6 +217,77 @@ test("a frame being changed keeps its copy of the profile until the sketch is ch
   const [, { items }] = commands.find(([id]) => id === "framesUpdate");
   assert.equal(items[0].section.loops.flat().length, triangle.entities.length);
   assert.equal(items[0].section.material, "oak");
+});
+
+const one = (name = "Frame 1", params = { profile: "t", series: "20", columns: 1, rows: 1, bore: 4.2, length: 100, along: "start", reference: [0, 0] }) => ({
+  frameToEdit: () => ({ id: "f50" }),
+  framePlacements: () => ({ frames: [{ id: "f50", name, params, placed: { picks: [{ type: "plane", plane: "XY" }], direction: "out", turn: 0 } }] }),
+  framesPreview: () => ({ shown: {}, unseen: 0 }), framesUpdate: () => ({ ids: [] }),
+  features: () => [{ id: "f50", name, params }],
+});
+async function type(name) { $("name").fire("focus"); $("name").value = name; $("name").fire("blur"); await settle(); }
+const renames = () => commands.filter(([id]) => id === "feature.rename").map(([, args]) => args);
+
+test("one frame can be renamed, without Update", async () => {
+  assert.ok($("nameRow").hidden); // nothing is being changed
+  ask = one();
+  await open();
+  assert.ok(!$("nameRow").hidden);
+  assert.equal($("name").value, "Frame 1");
+  await type("  Left leg ");
+  assert.deepEqual(renames(), [{ id: "f50", name: "Left leg" }]);
+  assert.equal($("name").value, "Left leg");
+  assert.equal($("editing").firstElementChild.textContent, "Editing Left leg");
+  assert.ok($("make").disabled);
+});
+
+test("an empty name, or the one it has, changes nothing", async () => {
+  ask = one();
+  await open();
+  await type(" ");
+  assert.equal($("name").value, "Frame 1");
+  await type("Frame 1");
+  assert.deepEqual(renames(), []);
+});
+
+test("a rename that fails says why, and the name goes back", async () => {
+  ask = { ...one(), "feature.rename": () => { throw new Error("No"); } };
+  await open();
+  await type("Left leg");
+  assert.deepEqual(toasts, ["No"]);
+  assert.equal($("name").value, "Frame 1");
+});
+
+test("a rename comes before an update, and leaves its changes to be saved", async () => {
+  ask = one();
+  await open();
+  await choose("length", 200);
+  await type("Left leg");
+  assert.ok(!$("make").disabled);
+  assert.equal(commands.filter(([id]) => id === "framesUpdate").length, 0);
+  assert.equal(commands.filter(([id]) => id === "framesPreview").length, 2); // shown again after it
+  $("name").fire("focus"); $("name").value = "Right leg"; $("name").fire("blur"); $("make").fire("click");
+  await settle();
+  const order = commands.map(([id]) => id);
+  assert.ok(order.lastIndexOf("feature.rename") < order.indexOf("framesUpdate"));
+});
+
+test("a name changed in the timeline shows, but not over one being typed", async () => {
+  ask = one();
+  await open();
+  const { params } = ask.features()[0];
+  ask.features = () => [{ id: "f50", name: "Post", params }];
+  $("name").fire("focus"); $("name").value = "Le";
+  await tick(); await settle();
+  assert.equal($("name").value, "Le");
+  $("name").value = ""; $("name").fire("blur");
+  assert.equal($("name").value, "Post");
+});
+
+test("the frames of a group have no name box", async () => {
+  ask = { ...one(), frameGroups: () => ({ groups: [{ id: "g1", name: "Legs", frames: [{ id: "f50", name: "Frame 1" }], others: 0 }] }) };
+  await open();
+  assert.ok(!$("editing").hidden && $("nameRow").hidden);
 });
 
 test("there's nothing left to save, import or export profiles with", () => {

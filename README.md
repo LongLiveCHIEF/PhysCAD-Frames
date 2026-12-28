@@ -100,6 +100,7 @@ several selected, or a PhysCAD tool in use). An extrusion that's in no group is 
   in no group, just click its new place; you only need **Move** to put it on another extrusion.
 - **Update** saves it all, as one step for Undo. Until then the model previews it: the one shown under *Orientation* as it will be, with
   any new ones, and the others that change drawn over what they are now. Changes not saved are lost when you go on to another group.
+- **Name**, for an extrusion that's in no group, renames it in the timeline when you press Enter or leave the box: a step of its own for Undo, without **Update**.
 - **New frame** goes back to making new ones.
 - To delete an extrusion, delete it in PhysCAD. To take one out of its group, use the [Frame groups](#frame-groups) panel.
 - For one made by an earlier version, the panel works out what it's on. If it can't, the list says so, and it stays where it is until you move it.

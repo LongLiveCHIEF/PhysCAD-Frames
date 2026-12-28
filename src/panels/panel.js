@@ -649,6 +649,8 @@ async function checkEdited() {
   const now = editing, busyNow = () => working || previewing || editing !== now;
   if (busyNow()) return;
   const all = await physcad.features.list().catch(() => null);
+  const name = !now.group && !busyNow() && all?.find((f) => f.id === now.frames[0])?.name;
+  if (name && name !== now.name) { now.name = name; layout(); } // renamed in the timeline, or by Undo
   const same = (id) => { const f = all.find((x) => x.id === id); return f && settings.get(id).has(JSON.stringify(f.params)); };
   if (!all || busyNow() || now.frames.every(same)) return;
   adding = adding.then(async () => { if (!busyNow()) await reload(); }).catch(fail);
@@ -662,6 +664,31 @@ async function reload() {
   await stopEditing();
   layout();
   await showGroups("");
+}
+// Its name in the timeline, for one that's changed by itself. It's saved on leaving the box, not with Update.
+let typing = null; // the frame whose name is being typed: another may be clicked in the model meanwhile
+let renaming = Promise.resolve();
+$("name").addEventListener("focus", () => { typing = editing?.frames[0] ?? null; });
+$("name").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") $("name").value = editing?.name ?? "";
+  if (e.key === "Enter" || e.key === "Escape") $("name").blur();
+});
+$("name").addEventListener("blur", () => {
+  const id = typing, now = editing, to = $("name").value.trim();
+  typing = null;
+  if (id && now && !now.group && now.frames[0] === id && to && to !== now.name) renaming = renaming.then(() => rename(now, to)).catch(fail);
+  else layout();
+});
+async function rename(now, to) {
+  const was = now.name;
+  now.name = to;
+  layout();
+  await previewing;
+  // Only the name is to be kept, not the changes that show.
+  if (editing === now && previewed) { await physcad.features.endPreview(); previewed = ""; }
+  try { await physcad.commands.run("feature.rename", { id: now.frames[0], name: to }, { docId: home }); }
+  catch (e) { now.name = was; throw e; }
+  finally { layout(); if (editing === now) preview(); }
 }
 $("fresh").addEventListener("click", () => {
   adding = adding.then(async () => {
@@ -968,6 +995,8 @@ function layout() {
   $("bodyOptions").hidden = sketch;
   $("editing").hidden = !editing;
   $("editing").firstElementChild.textContent = editing ? `Editing ${editing.name}` : "";
+  $("nameRow").hidden = !editing || !!editing.group;
+  if (!typing || typing !== editing?.frames[0]) $("name").value = editing?.name ?? "";
   $("groupNameRow").hidden = $("group").value !== "new";
   $("bodyPlaneRow").hidden = onPicked();
   showGeometry();
@@ -1110,6 +1139,7 @@ make.addEventListener("click", () => busy(async () => {
   if (made) await load(made); // its frames stay listed, to be changed or added to
 }));
 async function update() {
+  await renaming; // the panel may close after this
   const on = activePick(), { group } = editing;
   const { ids } = await physcad.commands.run("framesUpdate", { items: changes(), ...(group ? { group } : {}) }, { docId: home }).catch((e) => { previewed = "?"; throw e; }); // it took the preview away
   if (!group && editing.frames[0] === physcad.panel.feature?.id) return physcad.panel.close(); // opened from its tile, only for this
