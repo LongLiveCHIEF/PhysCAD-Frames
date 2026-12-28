@@ -60,6 +60,15 @@ for (const [args, message] of [
   });
 }
 
+test("a sketch gets the profile's outer corners as points, once where two profiles share one", async () => {
+  answers["sketch.get"] = () => ({ entities: [{ id: "p1", kind: "point", p: [0, 0] }, { id: "p2", kind: "point", p: [20, 0] }] });
+  const curves = [{ line: [[-8, -10], [8, -10]] }], corners = [[-10, -10], [10, -10], [10, 10], [-10, 10]];
+  await commands.extrusionSketch.run({ sketch: "s1", points: [{ e: "p1", p: "p" }, { e: "p2", p: "p" }], curves, corners, reference: [-10, -10] });
+  const { ops: [{ entities }] } = ran.find(({ id }) => id === "edit.applyOps").args;
+  // The picked points are there already.
+  assert.deepEqual(entities.filter((e) => e.kind === "point").map((e) => e.p), [[20, 20], [0, 20], [40, 0], [40, 20]]);
+});
+
 test("each origin plane runs the length straight out of it", async () => {
   for (const [plane, out] of [["XY", [0, 0, 1]], ["XZ", [0, -1, 0]], ["YZ", [1, 0, 0]]]) {
     const { ids } = await generate({ picks: [{ type: "plane", plane }] });

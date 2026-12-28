@@ -140,6 +140,40 @@ test("the preview shows all of the sketch, and any of its points can be the refe
   }
 });
 
+/** What pressing Create gives extrusionSketch, for a profile drawn in a new sketch. */
+async function drawn() {
+  await choose("output", "sketch");
+  await choose("plane", "XY");
+  $("make").fire("click");
+  await settle();
+  return commands.findLast(([id]) => id === "extrusionSketch")[1];
+}
+const sorted = (pts) => pts.map((p) => p.map((v) => Math.round(v * 1e6) / 1e6 + 0)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+
+test("an extrusion's sketch has points at its outer corners, which are rounded", async () => {
+  assert.deepEqual(sorted((await drawn()).corners), [[-10, -10], [-10, 10], [10, -10], [10, 10]]);
+});
+
+test("a sketch only gets points at the outer corners where no curve ends", async () => {
+  // An L: nothing is at its top right.
+  const pts = [[0, 0], [30, 0], [30, 10], [10, 10], [10, 40], [0, 40]];
+  sketches.find((s) => s.id === triangle.id).entities = pts.map((a, i) => ({ kind: "line", a, b: pts[(i + 1) % pts.length] }));
+  await choose("group0", PROFILE);
+  await choose("sketch", triangle.id);
+  $("preview").fire("click", { clientX: 15, clientY: -20 });
+  await settle();
+  const { corners, reference } = await drawn();
+  assert.deepEqual(corners, [[15, 20]]);
+  assert.deepEqual(reference, [15, 20]);
+});
+
+test("a round profile's sketch has points at all four corners of the box around it", async () => {
+  sketches.find((s) => s.id === triangle.id).entities = [{ kind: "circle", c: [5, 5], r: 7 }];
+  await choose("group0", PROFILE);
+  await choose("sketch", triangle.id);
+  assert.deepEqual(sorted((await drawn()).corners), [[-7, -7], [-7, 7], [7, -7], [7, 7]]);
+});
+
 test("a sketch that can't be a profile says why, and makes nothing", async () => {
   await choose("group0", PROFILE);
   await choose("sketch", sketches.find((s) => s.name === "Basic").id);
