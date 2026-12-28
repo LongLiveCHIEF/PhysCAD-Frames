@@ -38,12 +38,12 @@
 </style></head>
 <body>
   <header id="editing" hidden><span></span><button id="fresh">New frame</button></header>
-  <pc-row label="Name" id="nameRow" hidden><input id="name" type="text" maxlength="80" aria-label="Name" title="Rename this frame"></pc-row>
   <div id="placement">
     <pc-row label="Frame group" id="groupRow"><select id="group" aria-label="Frame group"></select></pc-row>
     <pc-row label="Group name" id="groupNameRow" hidden><input id="groupName" type="text" maxlength="80" aria-label="Group name"></pc-row>
     <pc-row label="Place on" id="onRow"><pc-segmented id="on" value="origin"><button value="origin">Origin</button><button value="picked">Picked geometry</button></pc-segmented></pc-row>
   </div>
+  <pc-row label="Frame name" id="nameRow" hidden><input id="name" type="text" maxlength="80" aria-label="Frame name" title="Rename this frame"></pc-row>
   <pc-row label="Profile"><select id="group0" aria-label="Profile"></select></pc-row>
   <pc-row label="Type" hidden><select id="group1" aria-label="Type"></select></pc-row>
   <pc-row label="Size" hidden><select id="group2" aria-label="Size"></select></pc-row>

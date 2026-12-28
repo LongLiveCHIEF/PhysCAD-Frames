@@ -284,10 +284,47 @@ test("a name changed in the timeline shows, but not over one being typed", async
   assert.equal($("name").value, "Post");
 });
 
-test("the frames of a group have no name box", async () => {
-  ask = { ...one(), frameGroups: () => ({ groups: [{ id: "g1", name: "Legs", frames: [{ id: "f50", name: "Frame 1" }], others: 0 }] }) };
+/** Two frames in a group: one on a plane, and one that it isn't known of what it's on. */
+function group() {
+  const base = one(), [{ params }] = base.features(), called = { f50: "Frame 1", f51: "Frame 2" };
+  const frames = () => Object.entries(called).map(([id, name]) => ({ id, name, params }));
+  return {
+    ...base, features: frames,
+    framePlacements: () => ({ frames: frames().map((f) => ({ ...f, placed: f.id === "f50" ? { picks: [{ type: "plane", plane: "XY" }], direction: "out", turn: 0 } : null })) }),
+    frameGroups: () => ({ groups: [{ id: "g1", name: "Legs", frames: frames(), others: 0 }] }),
+    "feature.rename": ({ id, name }) => { called[id] = name; },
+  };
+}
+const items = () => $("picked").children.map((li) => li.children[0]);
+
+test("in a group, the frame that's shown can be renamed", async () => {
+  ask = group();
   await open();
-  assert.ok(!$("editing").hidden && $("nameRow").hidden);
+  assert.ok(!$("nameRow").hidden);
+  assert.equal($("name").value, "Frame 1");
+  items()[1].fire("click");
+  await settle();
+  assert.equal($("name").value, "Frame 2");
+  await type("Brace");
+  assert.deepEqual(renames(), [{ id: "f51", name: "Brace" }]);
+  assert.match($("subject").textContent, /^2\. Brace \u00b7 not known/);
+  assert.equal($("editing").firstElementChild.textContent, "Editing Legs"); // still the group's
+  items()[0].fire("click");
+  await settle();
+  assert.equal($("name").value, "Frame 1");
+});
+
+test("choosing another frame while a name is typed renames the one it was typed for", async () => {
+  ask = group();
+  await open();
+  $("name").fire("focus"); $("name").value = "Post";
+  items()[1].fire("click"); // before the box is left, as a click in the model can be
+  await settle();
+  assert.equal($("name").value, "Frame 2");
+  $("name").fire("blur");
+  await settle();
+  assert.deepEqual(renames(), [{ id: "f50", name: "Post" }]);
+  assert.equal($("name").value, "Frame 2");
 });
 
 test("there's nothing left to save, import or export profiles with", () => {

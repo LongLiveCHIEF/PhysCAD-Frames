@@ -6,7 +6,7 @@ const $ = (id) => /** @type {any} */ (document.getElementById(id));
 const FIELDS = ["profile", "series", "columns", "rows", "length", "bore", "along"];
 const DEFAULT_BORE = { 20: 4.2, 30: 6.8, 40: 6.8 };
 const make = $("make");
-let editing = null; // what is being changed: { group, name, frames }, a frame group or (group: null) one extrusion; null: making new ones
+let editing = null; // what is being changed: { group, name, frames, called (id -> name) }, a frame group or (group: null) one extrusion; null: making new ones
 let making = false; // a new one is being set up: clicking an extrusion places it there, instead of changing that extrusion
 
 let reference = { at: [0, 0], label: "Center" }; // the profile's point that is placed
@@ -582,7 +582,7 @@ async function load(group, id) {
     found.push([p, about || await describe(p), params, placed]);
   }
   if (!editing) creating = { fields: Object.fromEntries(FIELDS.map((f) => [f, $(f).value])), lengthFrom: before || $("lengthFrom").value, group: LEVELS.map((s) => s.value), section, reference };
-  editing = { group: group.id, name: group.id ? group.name : frames[0]?.name, frames: frames.map((f) => f.id) };
+  editing = { group: group.id, name: group.id ? group.name : frames[0]?.name, frames: frames.map((f) => f.id), called: new Map(frames.map((f) => [f.id, f.name])) };
   geometry = []; names.clear(); orients.clear(); kept.clear(); settings.clear();
   placingFor = null;
   picking = true;
@@ -649,8 +649,9 @@ async function checkEdited() {
   const now = editing, busyNow = () => working || previewing || editing !== now;
   if (busyNow()) return;
   const all = await physcad.features.list().catch(() => null);
-  const name = !now.group && !busyNow() && all?.find((f) => f.id === now.frames[0])?.name;
-  if (name && name !== now.name) { now.name = name; layout(); } // renamed in the timeline, or by Undo
+  const renamed = busyNow() ? [] : (all ?? []).filter((f) => now.called.has(f.id) && now.called.get(f.id) !== f.name);
+  for (const f of renamed) setName(now, f.id, f.name); // in the timeline, or by Undo
+  if (renamed.length) layout();
   const same = (id) => { const f = all.find((x) => x.id === id); return f && settings.get(id).has(JSON.stringify(f.params)); };
   if (!all || busyNow() || now.frames.every(same)) return;
   adding = adding.then(async () => { if (!busyNow()) await reload(); }).catch(fail);
@@ -665,29 +666,38 @@ async function reload() {
   layout();
   await showGroups("");
 }
-// Its name in the timeline, for one that's changed by itself. It's saved on leaving the box, not with Update.
-let typing = null; // the frame whose name is being typed: another may be clicked in the model meanwhile
+// The name in the timeline of the frame that's shown. It's saved on leaving the box, not with Update.
+const namedFrame = () => (editing && activePick()?.frame) || null; // null: there's none, or it isn't made yet
+function setName(now, id, name) {
+  now.called.set(id, name);
+  if (!now.group) now.name = name;
+  if (editing !== now) return;
+  const p = geometry.find((x) => x.frame === id);
+  if (p?.type === "unknown") { p.name = name; names.get(keyOf(p)).text = names.get(keyOf(p)).text.replace(/^.*(?= \u00b7 )/, () => name); } // it's listed by its name
+}
+let typing = null; // whose name is being typed, as { id, now, doc }: another may be shown before the box is left
 let renaming = Promise.resolve();
-$("name").addEventListener("focus", () => { typing = editing?.frames[0] ?? null; });
+const startTyping = () => { const id = namedFrame(); typing = id && { id, now: editing, doc: home }; };
+$("name").addEventListener("focus", () => { startTyping(); });
 $("name").addEventListener("keydown", (e) => {
-  if (e.key === "Escape") $("name").value = editing?.name ?? "";
+  if (e.key === "Escape") $("name").value = typing?.now.called.get(typing.id) ?? "";
   if (e.key === "Enter" || e.key === "Escape") $("name").blur();
 });
-$("name").addEventListener("blur", () => {
-  const id = typing, now = editing, to = $("name").value.trim();
+$("name").addEventListener("blur", () => { saveName(); layout(); });
+function saveName() {
+  const was = typing, to = $("name").value.trim();
   typing = null;
-  if (id && now && !now.group && now.frames[0] === id && to && to !== now.name) renaming = renaming.then(() => rename(now, to)).catch(fail);
-  else layout();
-});
-async function rename(now, to) {
-  const was = now.name;
-  now.name = to;
-  layout();
+  if (!was || !to || to === was.now.called.get(was.id)) return;
+  was.before = was.now.called.get(was.id);
+  setName(was.now, was.id, to); // at once, so the box doesn't show the old one meanwhile
+  renaming = renaming.then(() => rename(was, to)).catch(fail);
+}
+async function rename({ id, now, doc, before }, to) {
   await previewing;
   // Only the name is to be kept, not the changes that show.
   if (editing === now && previewed) { await physcad.features.endPreview(); previewed = ""; }
-  try { await physcad.commands.run("feature.rename", { id: now.frames[0], name: to }, { docId: home }); }
-  catch (e) { now.name = was; throw e; }
+  try { await physcad.commands.run("feature.rename", { id, name: to }, { docId: doc }); }
+  catch (e) { setName(now, id, before); throw e; }
   finally { layout(); if (editing === now) preview(); }
 }
 $("fresh").addEventListener("click", () => {
@@ -995,8 +1005,13 @@ function layout() {
   $("bodyOptions").hidden = sketch;
   $("editing").hidden = !editing;
   $("editing").firstElementChild.textContent = editing ? `Editing ${editing.name}` : "";
-  $("nameRow").hidden = !editing || !!editing.group;
-  if (!typing || typing !== editing?.frames[0]) $("name").value = editing?.name ?? "";
+  const named = namedFrame();
+  $("nameRow").hidden = !named;
+  if (typing && (typing.id !== named || typing.now !== editing)) saveName(); // before the box shows another's
+  if (!typing) {
+    $("name").value = editing?.called.get(named) ?? "";
+    if (document.activeElement === $("name")) startTyping();
+  }
   $("groupNameRow").hidden = $("group").value !== "new";
   $("bodyPlaneRow").hidden = onPicked();
   showGeometry();
