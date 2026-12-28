@@ -4,6 +4,21 @@ Changes to Frames, newest version first. Versions follow
 [Semantic Versioning](https://semver.org) and commits follow
 [Conventional Commits](https://www.conventionalcommits.org), in the layout Commitizen uses.
 
+## [0.8.0](https://github.com/LongLiveCHIEF/PhysCAD-Frames/compare/v0.7.0...v0.8.0) (2026-12-28)
+
+### Feat
+
+* name new frames "Frame" in the timeline ([a874a3b](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/a874a3bc361ab5d6954a84e57de85d1134f6188b))
+* rename a frame in the Frames panel ([82dbbba](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/82dbbba04351cb847fc1facf552a5431ea8b495f))
+* rename frames in the Frame groups panel, and select them there without opening Frames ([ec9fd46](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/ec9fd4606e40897180e9831e9a49ec6d999b203f))
+* rename the frames of a group in the Frames panel ([3be9f44](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/3be9f44cf7b9a4ad2e3f26399652d06729911406))
+
+### Fix
+
+* don't open the Frames panel when a frame is selected ([2ba3d5b](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/2ba3d5bc231eab44c6e44c6e8b80c0c9ef7529c5))
+* give every profile points at its four outer corners ([d39e60b](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/d39e60bdbc95dc9507f6da4665bfa1293c40f82e))
+* keep PhysCAD's right-click menus open while the panels are ([f65f138](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/f65f1389c14bd243f17c9ff453dcbd4fa8235222))
+
 ## [0.7.0](https://github.com/LongLiveCHIEF/PhysCAD-Frames/compare/v0.6.0...v0.7.0) (2026-12-27)
 
 ### Feat
