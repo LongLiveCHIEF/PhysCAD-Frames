@@ -25,13 +25,47 @@ function pocket(size, s) {
 
 // Runs a blank along Z, less its cutters, with the reference point on the body's own origin, so a joint made
 // there holds when sizes change.
-function assemble(name, blank, cutters, { length, reference = [0, 0], along = "start" }) {
+// long: its length over all, once its ends are cut.
+function assemble(name, blank, cutters, { length, reference = [0, 0], along = "start" }, long) {
   const at = [reference[0], reference[1], { start: 0, middle: length / 2, end: length }[along]];
   for (const s of [blank, ...cutters]) s.move = s.move.map((v, i) => v - at[i]);
   return {
-    name: `${name}${Math.round(length * 100) / 100}`,
+    name: `${name}${Math.round(long * 100) / 100}`,
     solid: cutters.length ? { op: "cut", solids: [blank, ...cutters] } : blank,
   };
+}
+
+// The ends of a frame that's joined to others (`trims`, worked out by main.js). Each trim is a plane that nothing at that end passes:
+//   end     "start" or "end"
+//   at      a point of the plane, [x, y] on the profile and z from that end; normal: the way out of the frame
+//   to      how far past that end the frame then reaches at most; less than 0: it's shorter
+//   size    how big a box takes everything past the plane
+//   cope    optional, the outline of the frame it's fitted round, as { loop, x, y, z, o, h }: its axes, where it starts and its length
+// Returns where the blank starts and ends along Z, what to cut off it, and its length over all.
+function trimmed({ length, trims = [] }) {
+  const past = { start: 0, end: 0 }, cutters = [];
+  let long = length;
+  for (const end of ["start", "end"]) {
+    const own = trims.filter((t) => t.end === end), z = end === "end" ? length : 0;
+    if (!own.length) continue;
+    const slanted = ({ normal: n }) => Math.hypot(n[0], n[1]) > 1e-6;
+    long += Math.min(...own.map((t) => t.to));
+    // A slanted cut takes the blank's own end off, so that is 1 mm further out; a square one is where the blank ends.
+    past[end] = Math.min(...own.map((t) => t.to + (slanted(t) ? 1 : 0)));
+    for (const t of own) {
+      if (t.cope) {
+        const { loop, x, y, z: dir, o, h } = t.cope;
+        cutters.push({ op: "union", solids: [loopSolid(loop, h, 0)], matrix: [...x, 0, ...y, 0, ...dir, 0, o[0], o[1], o[2] + z, 1], move: [0, 0, 0] });
+      }
+      if (!slanted(t) && past[end] <= t.to + 1e-9) continue;
+      const n = t.normal, flat = Math.hypot(n[0], n[2]), u = flat > 1e-6 ? [n[2] / flat, 0, -n[0] / flat] : [1, 0, 0];
+      const v = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+      const corner = [t.at[0], t.at[1], t.at[2] + z].map((c, i) => c - (u[i] + v[i]) * t.size / 2);
+      cutters.push({ op: "box", size: [t.size, t.size, t.size], matrix: [...u, 0, ...v, 0, ...n, 0, ...corner, 1], move: [0, 0, 0] });
+    }
+  }
+  if (!(long > 0)) throw new Error("The frame is too short for its corners");
+  return { from: 0 - past.start, h: length + past.start + past.end, cutters, long };
 }
 
 // A profile given as closed loops of curves, the outline first and then its holes (`section`: see main.js).
@@ -40,14 +74,14 @@ function loopSolid(loop, h, z) {
   return r ? { op: "cylinder", r, h, move: [x, y, z] } : { op: "extrude", profile: loop, h, move: [0, 0, z] };
 }
 function member({ section, ...params }) {
-  const [outline, ...holes] = section.loops, { length } = params;
+  const [outline, ...holes] = section.loops, { from, h, cutters, long } = trimmed(params);
   // Cutters run 1 mm past both ends so no cut ends flush with a face.
-  return assemble(`${section.name} x `, loopSolid(outline, length, 0), holes.map((h) => loopSolid(h, length + 2, -1)), params);
+  return assemble(`${section.name} x `, loopSolid(outline, h, from), [...holes.map((hole) => loopSolid(hole, h + 2, from - 1)), ...cutters], params, long);
 }
 
 function extrusion(params, api) {
   // Extrusions made before there was a choice have no profile: they're T-slot.
-  const { profile = "t", series, columns, rows, length, bore } = params;
+  const { profile = "t", series, columns, rows, bore } = params;
   const s = SERIES[series];
   if (!s) throw new Error("Unknown series: " + series);
   const size = Number(series), W = columns * size, H = rows * size, r = s.radius;
@@ -80,9 +114,9 @@ function extrusion(params, api) {
   });
 
   // Cutters run 1 mm past both ends so no cut ends flush with a face.
-  const cutters = [];
+  const { from, h, cutters, long } = trimmed(params);
   const cx = (c) => (c + 0.5) * size - W / 2, cy = (q) => (q + 0.5) * size - H / 2;
-  const through = (profile) => cutters.push({ op: "extrude", profile, h: length + 2, move: [0, 0, -1] });
+  const through = (profile) => cutters.push({ op: "extrude", profile, h: h + 2, move: [0, 0, from - 1] });
   // Where two cells meet, their pockets join into one closed cavity.
   const [, shoulder, floor] = half;
   const cavity = [
@@ -91,19 +125,21 @@ function extrusion(params, api) {
     [-shoulder[0], -shoulder[1]], [-floor[0], -floor[1]],
   ];
   for (let c = 0; c < columns; c++) for (let q = 0; q < rows; q++) {
-    if (bore > 0) cutters.push({ op: "cylinder", r: bore / 2, h: length + 2, move: [cx(c), cy(q), -1] });
+    if (bore > 0) cutters.push({ op: "cylinder", r: bore / 2, h: h + 2, move: [cx(c), cy(q), from - 1] });
     if (c > 0) through(api.polygon(cavity.map(([x, d]) => [cx(c) - size / 2 + d, cy(q) + x])));
     if (q > 0) through(api.polygon(cavity.map(([x, d]) => [cx(c) + x, cy(q) - size / 2 + d])));
   }
 
-  const blank = { op: "extrude", profile: outline, h: length, move: [0, 0, 0] };
-  return assemble(`${profile === "v" ? "V-slot" : "T-slot"} extrusion ${W}x${H}x`, blank, cutters, params);
+  const blank = { op: "extrude", profile: outline, h, move: [0, 0, from] };
+  return assemble(`${profile === "v" ? "V-slot" : "T-slot"} extrusion ${W}x${H}x`, blank, cutters, params, long);
 }
 
 // poses: where to put it, as { o, x, y, z } (its origin and axes in the document); none: at the origin.
-// The panel's preview (draft) is one feature with a body for each thing picked, each with its own length, along and reference.
+// The panel's preview (draft) is one feature with a body for each thing picked, each with its own length, along, reference and trims.
 // A preview of changes to several extrusions has the others in it as well, each with a whole profile of its own (shape).
+// Previews have the profiles in them once, in `shared`, and its index wherever one is used.
 function build(params, api) {
+  const whole = (v) => (typeof v === "number" ? params.shared[v] : v);
   // A draft with nowhere to go is hidden. A feature must have a body, so it's one too small to see.
   if (params.draft && !params.poses.length) {
     return { bodies: [{ id: "extrusion", name: "Preview", solid: { op: "cylinder", r: 0.005, h: 0.01, move: [0, 0, 0] } }] };
@@ -111,7 +147,8 @@ function build(params, api) {
   const poses = params.poses?.length ? params.poses : [null];
   return {
     bodies: poses.map((pose, i) => {
-      const own = pose?.shape ?? { ...params, length: pose?.length ?? params.length, along: pose?.along ?? params.along, reference: pose?.reference ?? params.reference };
+      const given = pose?.shape ?? { ...params, ...Object.fromEntries(["length", "along", "reference", "trims"].map((k) => [k, pose?.[k] ?? params[k]])) };
+      const own = { ...given, section: whole(given.section), trims: (given.trims ?? []).map((t) => (t.cope ? { ...t, cope: { ...t.cope, loop: whole(t.cope.loop) } } : t)) };
       const { name, solid } = (own.section ? member : extrusion)(own, api), draft = params.draft || !!pose?.shape;
       return {
         id: i ? `extrusion${i + 1}` : "extrusion",

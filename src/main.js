@@ -222,7 +222,7 @@ async function roundCenter(body, edge) {
 }
 
 // pointOn(straight, orient): which point of an edge or sketch line to place on. orientOf(pick): how the extrusion on it
-// lies, { direction, turn, reference, along }, which its target gets as `orient`.
+// lies, { direction, turn, along, reference }, which its target gets as `orient`.
 async function findTargets(picks, pointOn, orientOf) {
   // Faces picked along with points or edges only say which way is out.
   const places = picks.filter((p) => ["point", "vertex", "edge", "entity"].includes(p.type));
@@ -292,7 +292,7 @@ const DIRECTIONS = {
 // Checks the choices of where to place, and works out each target and the params for it.
 async function placements(params, { picks, edgePoint, direction = "out", turn = 0, matchLength = false }) {
   const orientOf = ({ orient }) => {
-    const all = { direction, turn, reference: params.reference, along: params.along, ...orient };
+    const all = { direction, turn, along: params.along, ...orient, reference: params.reference }; // all go by the same point of the profile
     if (!Object.hasOwn(DIRECTIONS, all.direction)) throw new Error(physcad.tx("The direction must be out, in or flat"));
     if (!Number.isFinite(all.turn)) throw new Error(physcad.tx("The turn must be an angle in degrees"));
     return all;
@@ -333,14 +333,231 @@ async function checkFeature(id) {
   if (state === "error") throw new Error(message);
 }
 
+// ---- Corners: frames made or changed together are extended or cut where they meet. Each keeps `corners`, { type, set, rank }: the
+// corner type, a key that those joined with each other share, and its place in the list, 0 first. It also keeps `trims`, what the joints
+// make of its ends (see trimmed() in build.js); its length stays the one it was given. The trims are worked out again whenever one of the set changes here.
+const CORNERS = ["butt", "coped", "miter", "none"];
+const plus = (a, b, k = 1) => a.map((v, i) => v + k * b[i]);
+const rounded = (v) => Math.round(v * 1e8) / 1e8 + 0;
+function checkedCorner(corner = "none") {
+  if (!CORNERS.includes(corner)) throw new Error(physcad.tx("The corner type must be butt, coped, miter or none"));
+  return corner;
+}
+
+// A loop as points close together along it.
+function loopPoints(loop) {
+  const turn = (x, y, r, from, sweep) => {
+    const n = Math.max(2, Math.ceil(Math.abs(sweep) / (Math.PI / 90)));
+    return Array.from({ length: n }, (_, i) => [x + r * Math.cos(from + sweep * i / n), y + r * Math.sin(from + sweep * i / n)]);
+  };
+  return loop.flatMap(({ line, arc, circle }) => {
+    if (line) return [line[0]];
+    if (circle) return turn(...circle, 0, 2 * Math.PI);
+    const [a, m, b] = arc, [x, y] = arcCenter({ a, m, b });
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return [a]; // straight
+    const angle = (p) => Math.atan2(p[1] - y, p[0] - x), from = angle(a), ccw = (p) => (angle(p) - from + 4 * Math.PI) % (2 * Math.PI);
+    return turn(x, y, Math.hypot(a[0] - x, a[1] - y), from, ccw(m) < ccw(b) ? ccw(b) : ccw(b) - 2 * Math.PI);
+  });
+}
+
+/** A frame as its joints need it: o is where its profile's middle starts, `ref` where its reference point does; half is half its width and height. */
+function jointFrame({ section, series, columns, rows, length, reference = [0, 0], along = "start" }, { o, x, y, z }) {
+  // An extrusion's slots don't count: what is fitted round it doesn't go into them.
+  const loop = section ? section.loops[0] : tube(columns * series, rows * series, 0, { 20: 1.5, 30: 2, 40: 2.5 }[series])[0];
+  const points = loopPoints(loop), box = [0, 1].map((k) => [Math.min(...points.map((p) => p[k])), Math.max(...points.map((p) => p[k]))]);
+  const center = box.map(([a, b]) => (a + b) / 2), half = box.map(([a, b]) => (b - a) / 2);
+  const ref = plus(o, z, -{ start: 0, middle: length / 2, end: length }[along]);
+  return { x, y, z, length, loop, points, center, half, round: !!loop[0].circle, ref, o: plus(plus(ref, x, center[0] - reference[0]), y, center[1] - reference[1]) };
+}
+/** How far a frame's profile reaches from its middle in a direction. */
+const reach = (f, dir) => (f.round ? f.half[0] * Math.hypot(dot(f.x, dir), dot(f.y, dir)) : f.half[0] * Math.abs(dot(f.x, dir)) + f.half[1] * Math.abs(dot(f.y, dir)));
+const across = (dir, axis) => unit(plus(dir, axis, -dot(dir, axis))); // the part of a direction that's square to an axis
+/** The side of a frame that faces a direction most, as a plane. */
+function sideFacing(f, dir) {
+  const [normal, half] = f.round ? [across(dir, f.z), f.half[0]]
+    : [[f.x, f.half[0]], [f.y, f.half[1]]].map(([axis, h]) => [axis.map((v) => v * (dot(axis, dir) < 0 ? -1 : 1)), h]).sort((a, b) => dot(b[0], dir) - dot(a[0], dir))[0];
+  return { at: plus(f.o, normal, half), normal };
+}
+
+/** Where two frames meet: which end of each is there (null: it runs on past), and the way each runs from there. null: they don't. */
+function meeting(a, b) {
+  const c = dot(a.z, b.z), sin2 = 1 - c * c, away = (f, end) => (end === "end" ? f.z.map((v) => -v) : f.z);
+  if (sin2 < 0.0025) { // in line, or within 3 degrees of it: they meet end to end
+    for (const p of ["start", "end"]) for (const q of ["start", "end"]) {
+      if (dot(away(a, p), away(b, q)) > 0) continue;
+      const [e, f] = [[a, p], [b, q]].map(([g, end]) => plus(g.o, g.z, end === "end" ? g.length : 0)), d = minus(f, e), gap = dot(d, a.z), side = plus(d, a.z, -gap);
+      const off = Math.hypot(...side), dir = side.map((v) => v / (off || 1));
+      if (Math.abs(gap) <= 1 && off <= reach(a, dir) + reach(b, dir)) return { ends: [p, q], away: [away(a, p), away(b, q)], middle: plus(e, d, 0.5) };
+    }
+    return null;
+  }
+  const nearest = (p, q) => { const w = minus(q, p), wa = dot(w, a.z), wb = dot(w, b.z); return [(wa - c * wb) / sin2, (c * wa - wb) / sin2]; };
+  // Those whose reference points run through one place, as on two lines of a sketch that share an end, meet there.
+  const same = nearest(a.ref, b.ref), touch = near(plus(a.ref, a.z, same[0]), plus(b.ref, b.z, same[1]));
+  const ends = (ts, slack) => {
+    const found = [a, b].map((f, i) => {
+      const t = ts[i], end = t < f.length / 2 ? "start" : "end";
+      return t < -slack[i] || t > f.length + slack[i] ? undefined : Math.abs(end === "start" ? t : t - f.length) <= slack[i] ? end : null;
+    });
+    return found.includes(undefined) || !(found[0] || found[1]) ? null : found;
+  };
+  let found = touch && ends(same, [1e-3, 1e-3]);
+  if (!found) {
+    // Otherwise, those with an end no further from the other's middle than its sides.
+    const n = unit(cross(a.z, b.z));
+    if (Math.abs(dot(minus(b.o, a.o), n)) > reach(a, n) + reach(b, n) + 1e-3) return null;
+    const wide = (f) => reach(f, cross(n, f.z)), slack = (f, other) => (wide(other) + wide(f) * Math.abs(c)) / Math.sqrt(sin2) + 1e-3;
+    found = ends(nearest(a.o, b.o), [slack(a, b), slack(b, a)]);
+  }
+  return found && { ends: found, away: [away(a, found[0]), away(b, found[1])] };
+}
+
+/** A plane in the document as a trim of a frame's end; null: it's too much along the frame. */
+function planeTrim(f, end, { at, normal }) {
+  const n = [f.x, f.y, f.z].map((axis) => dot(axis, normal)), out = end === "end" ? 1 : -1;
+  if (n[2] * out < 0.05) return null;
+  const t = dot(minus(at, f.o), normal) / n[2] - (end === "end" ? f.length : 0); // where its middle goes through it
+  const slant = (f.round ? f.half[0] * Math.hypot(n[0], n[1]) : f.half[0] * Math.abs(n[0]) + f.half[1] * Math.abs(n[1])) / Math.abs(n[2]);
+  return { end, at: [...f.center, t].map(rounded), normal: n.map(rounded), to: rounded(t * out + slant), size: Math.ceil(8 * (f.half[0] + f.half[1]) / Math.abs(n[2]) + 10) };
+}
+
+/** What stops a frame against the side of another: planes that it reaches, and its trim. */
+function stopAt(f, end, away, other, coped) {
+  const side = sideFacing(other, away), back = ({ at, normal }) => ({ at, normal: normal.map((v) => -v) });
+  const flat = { planes: [side], trim: planeTrim(f, end, back(side)) };
+  if (!coped) return flat;
+  // Seen along the other frame, with v towards this one: how far out the other's outline is over this one's width, u.
+  const e = across(away, other.z), l = cross(other.z, e), own = ([x, y]) => plus(other.x.map((v) => v * (x - other.center[0])), other.y, y - other.center[1]);
+  const seen = other.points.map((p) => [dot(own(p), l), dot(own(p), e)]), us = seen.map(([u]) => u), wide = reach(f, l), mid = dot(minus(f.o, other.o), l);
+  // A little less than its full width: where that is also the other's, the edges would get as thin as nothing.
+  const [low, high] = [Math.max(Math.min(...us), mid - wide), Math.min(Math.max(...us), mid + wide)], inset = (high - low) * 0.0025;
+  if (!(high > low)) return flat;
+  const outs = Array.from({ length: 101 }, (_, i) => low + inset + (high - low - 2 * inset) * i / 100).map((u) => Math.max(...seen.flatMap(([u0, v0], i) => {
+    const [u1, v1] = seen[(i + 1) % seen.length];
+    return (u0 - u) * (u1 - u) > 0 ? [] : u0 === u1 ? [v0, v1] : [v0 + (v1 - v0) * (u - u0) / (u1 - u0)];
+  })));
+  const deep = Math.min(...outs), plane = { at: plus(other.o, e, deep), normal: e };
+  const trim = planeTrim(f, end, back(plane));
+  if (!trim || Math.max(...outs) - deep < 1e-6) return { planes: [plane], trim }; // flat there
+  // The other's outline runs right past this one.
+  const h = trim.size + 4 * (other.half[0] + other.half[1]), w = minus(f.o, other.o), c = dot(f.z, other.z);
+  const passes = (dot(w, other.z) - c * dot(w, f.z)) / (1 - c * c); // where along the other this one's middle is nearest
+  const from = plus(plus(plus(other.o, other.x, -other.center[0]), other.y, -other.center[1]), other.z, passes - h / 2);
+  const turned = (v) => [f.x, f.y, f.z].map((axis) => dot(axis, v)), [ox, oy, oz] = turned(minus(from, f.o));
+  const o = [ox + f.center[0], oy + f.center[1], oz - (end === "end" ? f.length : 0)].map(rounded);
+  return { planes: [plane, { at: plus(other.o, e, Math.max(...outs)), normal: e }], trim: { ...trim, cope: { loop: other.loop, x: turned(other.x).map(rounded), y: turned(other.y).map(rounded), z: turned(other.z).map(rounded), o, h } } };
+}
+
+/** What joining two frames makes of each: { cut } or { reach: how far past its end it has to go }, or null. a is the higher in the list, m where they meet. */
+function joinTwo(a, b, m, type) {
+  const { ends: [p, q], away: [da, db], middle } = m, both = (s, t) => (s && t ? [{ cut: s }, { cut: t }] : null);
+  // End to end there's nothing to choose: each stops where the other starts.
+  if (middle) return both(planeTrim(a, p, { at: middle, normal: da.map((v) => -v) }), planeTrim(b, q, { at: middle, normal: da }));
+  // One that ends partway along the other stops against it, whichever is higher.
+  const coped = type === "coped";
+  if (!q) { const { trim } = stopAt(a, p, da, b, coped); return trim && [{ cut: trim }, null]; }
+  if (!p) { const { trim } = stopAt(b, q, db, a, coped); return trim && [null, { cut: trim }]; }
+  const ia = across(db, a.z), ib = across(da, b.z); // the inside of the corner, from each
+  if (type === "miter") {
+    // From the outer corner, at half the angle that the lower one makes with the higher.
+    const ka = dot(a.o, ia) - reach(a, ia), kb = dot(b.o, ib) - reach(b, ib), g = dot(ia, ib), d = 1 - g * g;
+    const at = plus(ia.map((v) => v * (ka - g * kb) / d), ib, (kb - g * ka) / d), normal = unit(minus(db, da));
+    return both(planeTrim(a, p, { at, normal }), planeTrim(b, q, { at, normal: normal.map((v) => -v) }));
+  }
+  const { planes, trim } = stopAt(b, q, db, a, coped);
+  if (!trim) return null;
+  // The higher one goes on, square, until all of the lower one's end is against it.
+  const outer = plus(b.o, ib, -reach(b, ib)), out = p === "end" ? 1 : -1;
+  const far = planes.map(({ at, normal }) => {
+    const t = dot(plus(minus(outer, a.o), b.z, dot(minus(at, outer), normal) / dot(b.z, normal)), a.z);
+    return out * (t - (p === "end" ? a.length : 0));
+  });
+  return [{ reach: { end: p, to: Math.max(...far) } }, { cut: trim }];
+}
+
+/** The trims of frames, given in the list's order as { own: its settings, pose: null if that's not known }: one list for each. */
+function joinAll(members, type) {
+  const frames = members.map(({ own, pose }) => (pose && type !== "none" ? jointFrame(own, pose) : null)), made = frames.map(() => []);
+  const joints = frames.flatMap((a, i) => frames.slice(i + 1).flatMap((b, k) => { const m = a && b && meeting(a, b); return m ? [{ i, j: i + 1 + k, m }] : []; }));
+  // Two that meet end to end are as one to any others there, with the place of the higher: or one between them in the list would leave a gap.
+  const places = new Map(), place = (i, end) => Math.min(i, places.get(`${i} ${end}`) ?? i);
+  for (const { i, j, m } of joints) if (m.middle) places.set(`${j} ${m.ends[1]}`, place(i, m.ends[0]));
+  for (const { i, j, m } of joints) {
+    const turned = place(j, m.ends[1]) < place(i, m.ends[0]), [a, b] = turned ? [j, i] : [i, j];
+    const as = turned ? { ...m, ends: [...m.ends].reverse(), away: [...m.away].reverse() } : m;
+    joinTwo(frames[a], frames[b], as, type)?.forEach((one, k) => { if (one) made[k ? b : a].push(one); });
+  }
+  return made.map((all, i) => ["start", "end"].flatMap((end) => {
+    const cuts = all.flatMap(({ cut }) => (cut?.end === end ? [cut] : []));
+    if (cuts.length) return cuts;
+    const tos = all.flatMap(({ reach: r }) => (r?.end === end ? [r.to] : []));
+    if (!tos.length) return [];
+    const to = rounded(Math.max(...tos)), out = end === "end" ? 1 : -1;
+    return [{ end, at: [...frames[i].center, to * out].map(rounded), normal: [0, 0, out], to, size: 1 }];
+  }));
+}
+
+/** A frame's settings without where it is and what its corners make of it. */
+const plainOwn = ({ poses, placed, corners, trims, ...own }) => own;
+const withCorners = (own, corners, trims) => ({ ...own, ...(corners ? { corners } : {}), ...(trims.length ? { trims } : {}) });
+const newSet = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const notTrimmed = (n) => physcad.ui.toast(physcad.tx("{0} of the frames couldn't be cut for their corners, so they're as long as they were set", n), "warning");
+/** The sets that these frames are joined in, as { type, ids }, in order. */
+function setsOf(ids, features) {
+  const keys = new Set(ids.map((id) => features.find((f) => f.id === id)?.params?.corners?.set).filter(Boolean));
+  return [...keys].map((key) => {
+    const all = features.filter((f) => f.params?.corners?.set === key).sort((a, b) => a.params.corners.rank - b.params.corners.rank);
+    return { type: all[0].params.corners.type, ids: all.map((f) => f.id) };
+  });
+}
+/** Joins frames of the document, given in the list's order. What they were joined to before no longer counts. */
+async function joinFrames(ids, type) {
+  const { features } = await readDocument(), frames = ids.map((id) => features.find((f) => f.id === id)), was = frames.map((f) => f.params.corners);
+  // Those that never had any stay as they are, unless their order isn't that of the timeline.
+  const none = type === "none" && !was.some(Boolean) && frames.every((f, i) => !i || features.indexOf(f) > features.indexOf(frames[i - 1]));
+  if (none) return;
+  const same = was.every((c, i) => c?.type === type && c.set === was[0].set && c.rank === i) && setsOf([ids[0]], features)[0].ids.length === ids.length;
+  const set = same ? was[0].set : newSet(), poses = await Promise.all(ids.map((id) => poseNow(id, features)));
+  const trims = joinAll(frames.map((f, i) => ({ own: f.params, pose: poses[i] })), type);
+  let failed = 0;
+  for (const [i, { id, params }] of frames.entries()) {
+    const { corners, trims: _, ...own } = params, next = (cut) => withCorners(own, { type, set, rank: i }, cut);
+    if (JSON.stringify([corners, params.trims ?? []]) === JSON.stringify([{ type, set, rank: i }, trims[i]])) continue;
+    await physcad.features.update(id, next(trims[i]));
+    if (!trims[i].length || !(await physcad.features.get(id)).error) continue;
+    failed++;
+    await physcad.features.update(id, next([]));
+  }
+  if (failed) await notTrimmed(failed);
+}
+/** A preview's settings with each profile in them once: a feature's settings can be 64 KB in all (see build() in build.js). */
+function compact(params) {
+  const shared = [], keys = [];
+  const index = (v) => { const key = JSON.stringify(v); if (!keys.includes(key)) { keys.push(key); shared.push(v); } return keys.indexOf(key); };
+  const slim = (own) => ({
+    ...own, ...(own.section ? { section: index(own.section) } : {}),
+    ...(own.trims ? { trims: own.trims.map((t) => (t.cope ? { ...t, cope: { ...t.cope, loop: index(t.cope.loop) } } : t)) } : {}),
+  });
+  const poses = params.poses?.map((p) => (p.shape ? { ...p, shape: slim(p.shape) } : slim(p)));
+  return { ...params, ...(poses ? { poses } : {}), ...(shared.length ? { shared } : {}) };
+}
+
 async function place(params, args) {
-  const made = [], ids = [];
+  const made = [], ids = [], type = checkedCorner(args.corner), set = newSet();
+  let failed = 0;
   try {
-    for (const { target, own } of await placements(params, args)) {
-      const id = await physcad.features.add("extrusion", target.b ? own : { ...own, poses: [poseOn(target)] });
+    const all = await placements(params, args), trims = joinAll(all.map(({ target, own }) => ({ own, pose: poseOn(target) })), type);
+    for (const [i, { target, own }] of all.entries()) {
+      const placed = target.b ? own : { ...own, poses: [poseOn(target)] }, corners = type !== "none" && all.length > 1 ? { type, set, rank: i } : null;
+      const id = await physcad.features.add("extrusion", withCorners(placed, corners, trims[i]));
       made.push(id);
       ids.push(id);
-      const { error } = await physcad.features.get(id);
+      let { error } = await physcad.features.get(id);
+      if (error && trims[i].length) {
+        failed++;
+        await physcad.features.update(id, withCorners(placed, corners, []));
+        ({ error } = await physcad.features.get(id));
+      }
       if (error) throw new Error(error);
       await setMaterial(id, own);
       if (!target.b) continue;
@@ -353,6 +570,7 @@ async function place(params, args) {
     for (const id of made.reverse()) await physcad.commands.run("timeline.delete", { id }).catch(() => {});
     throw e;
   }
+  if (failed) await notTrimmed(failed);
   return ids;
 }
 
@@ -398,20 +616,22 @@ async function onlyPlace(params, args) {
   return place;
 }
 
+// What its corners make of its ends is left out: joinFrames sees to that after, once all that changes is in place.
 async function changeFrame(params, args) {
   const { id, picks } = args, { features } = await readDocument();
   // As it is in the document: features.get gives a preview's settings while one shows.
   const old = features.find((f) => f.id === id)?.params;
   if (!old) throw new Error(physcad.tx("That extrusion isn't in the model any more"));
   // Without anything new to place it on, it stays where it is.
-  const stays = Object.fromEntries(["poses", "placed"].filter((k) => old[k]).map((k) => [k, old[k]]));
+  const stays = Object.fromEntries(["poses", "placed", "corners"].filter((k) => old[k]).map((k) => [k, old[k]]));
   if (!picks) {
     const kept = { ...params, ...stays };
     await physcad.features.update(id, kept);
     if (newMaterial(params, old)) await setMaterial(id, params);
     return kept;
   }
-  const { target, own } = await onlyPlace(params, args), joint = jointOf(features, id), pose = poseOn(target);
+  const { target, own: placed } = await onlyPlace(params, args), joint = jointOf(features, id), pose = poseOn(target);
+  const own = withCorners(placed, old.corners, []);
   const back = [];
   const move = async (group) => { // group: where the first group it's in is in the timeline
     back.push(() => physcad.features.update(id, old));
@@ -457,41 +677,59 @@ const within = ({ o, x, y, z }, pose) => {
   const turned = (v) => [x, y, z].map((axis) => dot(axis, v));
   return { o: turned(minus(pose.o, o)), x: turned(pose.x), y: turned(pose.y), z: turned(pose.z) };
 };
-async function previewFrames(host, items) {
-  const { features } = await readDocument();
-  /** Where an extrusion is now; null: not known. */
-  const whereNow = async (id) => {
-    const f = features.find((x) => x.id === id);
-    if (!f) throw new Error(physcad.tx("That extrusion isn't in the model any more"));
-    if (!jointOf(features, id)) return f.params.poses?.[0] ?? HOME;
-    const placed = await placementOf(id, features), [on] = placed ? await placements(checked(f.params), placed).catch(() => []) : [];
-    return on ? poseOn(on.target) : null;
-  };
+/** Where an extrusion is now; null: not known. */
+async function poseNow(id, features) {
+  const f = features.find((x) => x.id === id);
+  if (!f) throw new Error(physcad.tx("That extrusion isn't in the model any more"));
+  if (!jointOf(features, id)) return f.params.poses?.[0] ?? HOME;
+  const placed = await placementOf(id, features), [on] = placed ? await placements(checked(f.params), placed).catch(() => []) : [];
+  return on ? poseOn(on.target) : null;
+}
+/** The frames of a list as framesPreview and framesUpdate are given them, by id, or by index in `items` for new ones: checked. */
+function checkedOrder(order, items) {
+  const fits = (k) => (typeof k === "number" ? !!items[k] && !items[k].id : typeof k === "string");
+  if (!Array.isArray(order) || !order.every(fits) || new Set(order).size !== order.length) throw new Error(physcad.tx("The order must have each frame's id once, or a new one's index in items"));
+  return order;
+}
+async function previewFrames(host, items, { corner, order }) {
+  const { features } = await readDocument(), paramsOf = (id) => features.find((f) => f.id === id)?.params;
   const shapes = await Promise.all(items.map(async (item) => {
     const args = await withSection(item), params = checked(args);
-    if (!args.picks) return { id: args.id, own: params, pose: await whereNow(args.id) };
+    if (!args.picks) return { id: args.id, own: params, pose: await poseNow(args.id, features) };
     const { target, own } = await onlyPlace(params, args);
-    return { id: args.id, own, pose: poseOn(target), moved: true };
+    return { id: args.id, own: plainOwn(own), pose: poseOn(target), moved: true };
   }));
-  const old = features.find((f) => f.id === host)?.params, from = await whereNow(host), joint = jointOf(features, host);
-  const main = shapes.find((s) => s.id === host) ?? { own: checked(old) }, others = shapes.filter((s) => s !== main);
+  // The rest of those that are joined with them can change too.
+  const sets = corner ? [{ type: checkedCorner(corner), ids: checkedOrder(order, items) }] : setsOf(items.map((item) => item.id), features);
+  for (const { type, ids } of sets) {
+    const members = await Promise.all([...ids].map(async (id) => (typeof id === "number" ? shapes[id] : shapes.find((s) => s.id === id))
+      ?? { id, pose: await poseNow(id, features), own: plainOwn(paramsOf(id)) }));
+    for (const [i, trims] of joinAll(members, type).entries()) {
+      const one = members[i];
+      if (trims.length) one.own = { ...one.own, trims };
+      if (!shapes.includes(one) && JSON.stringify(trims) !== JSON.stringify(paramsOf(one.id).trims ?? [])) shapes.push(one);
+    }
+  }
+  const old = paramsOf(host), from = await poseNow(host, features), joint = jointOf(features, host);
+  const main = shapes.find((s) => s.id === host) ?? { own: withCorners(plainOwn(old), null, old.trims ?? []) }, others = shapes.filter((s) => s !== main);
   const place = !main.moved || !main.pose ? null : !joint ? main.pose : from && within(from, main.pose);
-  const extras = others.filter((s) => s.pose).map(({ own, pose }) => {
-    const { placed, ...shape } = own;
-    return { ...pose, shape };
-  });
-  const { placed, ...own } = main.own;
+  const extras = others.filter((s) => s.pose).map(({ own, pose }) => ({ ...pose, shape: own }));
   const poses = place || extras.length ? [place ?? old.poses?.[0] ?? HOME, ...extras] : old.poses;
-  const shown = { ...own, ...(poses ? { poses } : {}), ...(old.placed ? { placed: old.placed } : {}) };
+  const kept = Object.fromEntries(["placed", "corners"].filter((k) => old[k]).map((k) => [k, old[k]]));
+  const shown = compact({ ...main.own, ...(poses ? { poses } : {}), ...kept });
   await physcad.features.update(host, shown, { preview: true });
   return { shown, unseen: others.length - extras.length + (main.moved && !place ? 1 : 0) };
 }
+const ORDERED = {
+  corner: { type: "string", enum: CORNERS, description: "How the frames in order are joined where they meet, as for aluminumExtrusionGenerator. Without it, frames stay joined as they are" },
+  order: { type: "array", items: { type: ["string", "integer"] }, description: "With corner: every frame to join, the first the highest: ids, and for new ones their index in items" },
+};
 physcad.commands.register({
   id: "framesPreview",
   title: "Preview Frame Changes",
   description: "Used by the panel: show what framesUpdate would make of these items, as a preview of the extrusion `host`.",
-  params: { type: "object", properties: { host: { type: "string" }, items: { type: "array", items: { type: "object" } } }, required: ["host", "items"] },
-  run: ({ host, items }) => previewFrames(host, items),
+  params: { type: "object", properties: { host: { type: "string" }, items: { type: "array", items: { type: "object" } }, ...ORDERED }, required: ["host", "items"] },
+  run: ({ host, items, ...corners }) => previewFrames(host, items, corners),
 });
 physcad.commands.register({
   id: "framesUpdate",
@@ -499,19 +737,29 @@ physcad.commands.register({
   description: "Change several extrusions, and add new ones to their group, as one undo step. Each item is as aluminumExtrusionGenerator takes it: with an id it changes that extrusion, without one it's placed on its picks.",
   params: {
     type: "object",
-    properties: { items: { type: "array", items: { type: "object" } }, group: { type: "string", description: "The frame group (an id from frameGroups) new ones go in" } },
+    properties: { items: { type: "array", items: { type: "object" } }, group: { type: "string", description: "The frame group (an id from frameGroups) new ones go in" }, ...ORDERED },
     required: ["items"],
   },
-  run: async ({ items, group }) => {
+  run: async ({ items, group, corner, order }) => {
     const all = await Promise.all(items.map(withSection)), params = all.map(checked), ids = []; // nothing is changed if one is wrong
     if (group) groupById((await readGroups()).groups, group);
     for (const [i, item] of all.entries()) if (item.picks) await (item.id ? onlyPlace : placements)(params[i], item);
+    const { features } = await readDocument();
+    if (corner) {
+      checkedCorner(corner);
+      if (checkedOrder(order, items).some((id) => typeof id === "string" && !features.some((f) => f.id === id && f.params))) throw new Error(physcad.tx("That extrusion isn't in the model any more"));
+    }
+    const sets = corner ? [] : setsOf(items.map((item) => item.id), features), made = new Map();
     await physcad.features.endPreview();
     try {
       for (const [i, item] of all.entries()) {
-        if (item.id) await changeFrame(params[i], item);
-        else ids.push(...await place(params[i], item));
+        if (item.id) { await changeFrame(params[i], item); continue; }
+        const own = await place(params[i], { ...item, corner: undefined });
+        made.set(i, own[0]);
+        ids.push(...own);
       }
+      if (corner) sets.push({ type: corner, ids: order.map((k) => (typeof k === "number" ? made.get(k) : k)) });
+      for (const { type, ids: joined } of sets) await joinFrames(joined, type);
       if (group && ids.length) await changeGroup(group, { add: ids });
     } catch (e) {
       // New ones are made again when it's tried again.
@@ -671,9 +919,13 @@ async function sketchPoses({ frame, sketch, points }) {
   return at.map(([u, v]) => ({ o: origin.map((c, i) => c + u * x[i] + v * y[i]), x, y, z, length: PLATE, along: "middle" }));
 }
 async function bodyPoses(params, args) {
-  return (await placements(params, args)).map(({ target, own }) => {
+  const all = (await placements(params, args)).map(({ target, own }) => {
     const pose = poseOn(target);
-    return pose && { ...pose, length: own.length, along: own.along, reference: own.reference };
+    return { own, pose };
+  });
+  return joinAll(all, checkedCorner(args.corner)).map((trims, i) => {
+    const { own, pose } = all[i];
+    return pose && { ...pose, length: own.length, along: own.along, reference: own.reference, ...(trims.length ? { trims } : {}) };
   });
 }
 async function showDraft(given) {
@@ -688,7 +940,7 @@ async function showDraft(given) {
   const params = checked(args), all = sketched ? await sketchPoses(args) : await bodyPoses(params, args);
   const poses = all.filter(Boolean).slice(0, 100);
   if (!poses.length) { await endDraft(); return { id: null, missing: all.length }; }
-  const draft = { ...params, poses, draft: true };
+  const draft = compact({ ...params, poses, draft: true });
   let [id] = await drafts();
   if (id) await physcad.features.update(id, draft, { preview: true });
   else id = await physcad.features.add("extrusion", draft);
@@ -793,13 +1045,14 @@ physcad.commands.register({
       bore: { type: "number", description: "Center bore diameter, mm; 0 for none (default: the series' own)" },
       reference: { type: "array", items: { type: "number" }, description: "The profile's point [x, y] that is placed, mm from its center (default [0, 0])" },
       along: { type: "string", enum: ["start", "middle", "end"], description: "Where along the length that point is (default start)" },
-      picks: { type: "array", items: { type: "object" }, description: "Place on these, as selection.get gives them: faces, edges, corners (vertex), sketch lines, arcs and circles (entity), sketch points, origin planes. A face given with edges or corners says which way is out. Each may have an orient of its own: { direction, turn, reference, along }, any of them in place of the one given for all" },
+      picks: { type: "array", items: { type: "object" }, description: "Place on these, as selection.get gives them: faces, edges, corners (vertex), sketch lines, arcs and circles (entity), sketch points, origin planes. A face given with edges or corners says which way is out. Each may have an orient of its own: { direction, turn, along }, any of them in place of the one given for all. Their order counts for corner" },
       edgePoint: { type: "string", enum: ["start", "middle", "end"], description: "With edges or sketch lines in picks: which point of it the extrusion is placed on (default: with direction flat on a straight one, the same as along; otherwise the middle, or the center of a round one)" },
       direction: { type: "string", enum: ["out", "in", "flat"], description: "With picks: runs out of the face, into it, or flat along it, and along a picked edge or sketch line, with its +Y side out (default out)" },
       turn: { type: "number", description: "With picks: turn about the way out, degrees (default 0)" },
       matchLength: { type: "boolean", description: "With picks: on straight edges and sketch lines, use their own length instead of length; with direction flat it runs end to end (default false)" },
       id: { type: "string", description: "An extrusion feature to change, instead of adding one. It stays where it is unless picks gives one thing to place it on" },
       preview: { type: "boolean", description: "With id: show the change without keeping it" },
+      corner: { type: "string", enum: CORNERS, description: "With picks, how the frames are joined where they meet; all are extended to meet. butt: the one picked first runs through and the other stops, cut flat, against it; coped: the same, cut to fit round it; miter: both are cut at half the angle between them. One that ends partway along another always stops against that. none (default): they keep their length" },
       group: { type: "string", description: "Without id: put the new extrusions in this frame group (an id from frameGroups), or \"new\" for a group of their own, which takes at least two" },
       groupName: { type: "string", description: "With group \"new\": what to call it (default: Frame group 1, 2...)" },
     },
@@ -809,14 +1062,14 @@ physcad.commands.register({
     const args = await withSection(given), params = checked(args);
     if (args.id) {
       if (args.preview) {
-        await previewFrames(args.id, [args]);
+        await previewFrames(args.id, [args], {});
         return { id: args.id, ...params };
       }
-      const changed = await changeFrame(params, args).finally(() => tidyTiles([], [args.id]));
+      const { corners } = (await physcad.features.get(args.id)).params ?? {}, changed = await changeFrame(params, args).finally(() => tidyTiles([], [args.id]));
+      if (corners) for (const { type, ids } of setsOf([args.id], (await readDocument()).features)) await joinFrames(ids, type);
       const { error } = await physcad.features.get(args.id);
       if (error) throw new Error(error);
-      const { poses, placed, ...last } = changed;
-      await physcad.storage.set("last", last);
+      await physcad.storage.set("last", plainOwn(changed));
       return { id: args.id, ...changed };
     }
     if (args.group && args.group !== "new") groupById((await readGroups()).groups, args.group);

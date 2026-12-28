@@ -11,9 +11,9 @@
   #preview .chosen { fill: #ff9f2e; }
   hr { margin: 8px 0; border: 0; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
   #geometry { margin: 8px 0; padding: 6px 12px; border: solid color-mix(in srgb, currentColor 18%, transparent); border-width: 1px 0; }
-  #orientation { margin: 8px 0; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); padding-top: 6px; }
-  #orientation header { display: flex; align-items: center; gap: 6px; margin: 0 12px; }
-  #orientation h3 { flex: 1; margin: 0; font-size: inherit; font-weight: 600; text-transform: uppercase; }
+  #orientation, #referencePoint { margin: 8px 0; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); padding-top: 6px; }
+  #orientation header, #referencePoint header { display: flex; align-items: center; gap: 6px; margin: 0 12px; }
+  #orientation h3, #referencePoint h3 { flex: 1; margin: 0; font-size: inherit; font-weight: 600; text-transform: uppercase; }
   #subject { margin: 4px 12px 6px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #editing { display: flex; align-items: center; gap: 6px; margin: 4px 12px 6px; }
   #editing span { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
@@ -30,6 +30,9 @@
   #picked .item, #picked span { flex: 1; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
   #picked span { opacity: .7; }
   #picked button[aria-pressed=true]:not(.item) { color: #4f9cff; box-shadow: inset 0 0 0 1px #4f9cff; }
+  #picked .item { cursor: grab; touch-action: none; user-select: none; }
+  #picked.dragging, #picked.dragging .item { cursor: grabbing; }
+  #picked li.dragged { position: relative; background: color-mix(in srgb, #4f9cff 38%, transparent); }
   #picked button { padding: 0 8px; border: 0; background: none; box-shadow: none; }
   pc-row select, pc-row input { width: 100%; min-width: 0; font: inherit; }
   /* PhysCAD's own lists have these, but its panel styles leave them out: without them an open list is light text on white. */
@@ -70,6 +73,8 @@
       <button id="count" aria-expanded="true" aria-controls="picked"><span></span><span class="toggle"></span></button>
       <ul id="picked"></ul>
     </section>
+    <pc-row label="Corner type" id="cornerRow" hidden><select id="corner" aria-label="Corner type"><option value="butt">Butt</option><option value="coped">Coped butt</option><option value="miter">Miter</option><option value="none" selected>None</option></select></pc-row>
+    <p class="hint note" id="cornerHint" hidden></p>
     <p class="hint note" id="bodyHint"></p>
   </div>
   <div id="sketchOptions" hidden>
@@ -84,6 +89,9 @@
     <pc-row label="Turn" id="turnRow"><pc-number id="turn" kind="angle" value="0" step="90"></pc-number></pc-row>
     <p class="hint note" id="orientHint"></p>
     <pc-row label="Along length" id="alongRow"><pc-segmented id="along" value="start"><button value="start">Start</button><button value="middle">Middle</button><button value="end">End</button></pc-segmented></pc-row>
+  </section>
+  <section id="referencePoint" hidden>
+    <header><h3>Reference point</h3></header>
     <svg id="preview" role="img" aria-label="Profile preview: click a point to use it as the reference point"></svg>
     <p class="hint note" id="refHint"></p>
   </section>

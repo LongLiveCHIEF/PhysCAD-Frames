@@ -18,7 +18,7 @@ class Element {
   get options() { return this.children.flatMap((c) => (c.tag === "optgroup" ? c.children : [c])); }
   get value() { return this.tag === "select" ? this.options.find((o) => o.selected)?.value ?? this.options[0]?.value ?? "" : this.own; }
   set value(v) { if (this.tag === "select") for (const o of this.options) o.selected = o.value === v; else this.own = v; }
-  replaceChildren(...all) { this.children = all; }
+  replaceChildren(...all) { this.children = all; for (const c of all) c.parent = this; }
   append(...all) { this.children.push(...all); }
   prepend(...all) { this.children.unshift(...all); }
   addEventListener(name, fn) { (this.on[name] ??= []).push(fn); }
@@ -29,7 +29,10 @@ class Element {
   getScreenCTM() { return { inverse: () => null }; }
   setAttribute(name, value) { this[name] = value; }
   get firstElementChild() { return this.children[0]; }
-  classList = { toggle() {} };
+  classList = { toggle() {}, add() {}, remove() {} };
+  setPointerCapture() {}
+  get nextElementSibling() { const all = this.parent.children; return all[all.indexOf(this) + 1] ?? null; }
+  insertBefore(row, next) { this.children = this.children.filter((c) => c !== row); this.children.splice(next ? this.children.indexOf(next) : this.children.length, 0, row); }
   focus() {}
 }
 
@@ -41,6 +44,9 @@ async function open() {
   const html = read("src/panels/panel.html");
   for (const [, tag, id] of html.matchAll(/<([\w-]+)[^>]*? id="(\w+)"/g)) elements[id] = new Element(tag);
   for (const [, id, value] of html.matchAll(/ id="(\w+)"[^>]*? value="([^"]*)"/g)) $(id).value = /^[\d.]+$/.test(value) ? Number(value) : value;
+  for (const [, id, options] of html.matchAll(/<select id="(\w+)"[^>]*>(<option.*?)<\/select>/g)) {
+    for (const [, value, selected, text] of options.matchAll(/<option value="(\w+)"( selected)?>([^<]*)/g)) $(id).append(Object.assign(new Element("option"), { text, own: value, selected: !!selected }));
+  }
   $("editing").append(new Element());
   $("count").append(new Element(), new Element());
   commands = []; timers = []; events = {};
@@ -338,6 +344,100 @@ test("choosing another frame while a name is typed renames the one it was typed 
   await settle();
   assert.deepEqual(renames(), [{ id: "f50", name: "Post" }]);
   assert.equal($("name").value, "Frame 2");
+});
+
+/** Drags an item of the list to where another is: in this stand-in each row is 20 high. */
+async function dragItem(from, to) {
+  const list = $("picked");
+  const place = () => list.children.forEach((li) => { li.getBoundingClientRect = () => ({ top: list.children.indexOf(li) * 20, height: 20 }); });
+  place();
+  items()[from].fire("pointerdown", { button: 0, clientY: from * 20 + 10 });
+  list.fire("pointermove", { pointerId: 1, clientY: to * 20 + (to > from ? 19 : 1) });
+  list.fire("pointerup");
+  await settle();
+}
+const updates = () => commands.filter(([id]) => id === "framesUpdate").map(([, args]) => args);
+
+test("a group's corner type and order can be changed, and are saved with Update", async () => {
+  ask = group();
+  await open();
+  assert.ok(!$("cornerRow").hidden && $("cornerHint").hidden && $("make").disabled);
+  assert.equal($("corner").value, "none");
+  await choose("corner", "miter");
+  assert.ok(!$("make").disabled && !$("cornerHint").hidden);
+  const shown = commands.findLast(([id]) => id === "framesPreview")[1];
+  assert.deepEqual([shown.items, shown.corner, shown.order], [[], "miter", ["f50", "f51"]]);
+  await dragItem(1, 0);
+  assert.match(items()[0].textContent, /^1\. Frame 2/);
+  $("make").fire("click");
+  await settle();
+  assert.deepEqual(updates(), [{ items: [], corner: "miter", order: ["f51", "f50"], group: "g1" }]);
+  assert.equal(stored.corner, undefined); // that's for new ones
+});
+
+test("a group opens in the order its corners go by, and only what isn't joined so is a change", async () => {
+  const joined = (set, ranks) => {
+    const base = group(), { frames } = base.framePlacements();
+    frames.forEach((f, i) => { f.params = { ...f.params, corners: { type: "coped", set: set[i], rank: ranks[i] }, trims: [] }; });
+    return { ...base, framePlacements: () => ({ frames }), features: () => frames };
+  };
+  ask = joined(["s", "s"], [1, 0]);
+  await open();
+  assert.equal($("corner").value, "coped");
+  assert.match(items()[0].textContent, /^1\. Frame 2/);
+  assert.ok($("make").disabled);
+  await dragItem(0, 1);
+  assert.ok(!$("make").disabled);
+  await dragItem(1, 0);
+  assert.ok($("make").disabled);
+  ask = joined(["s", "t"], [0, 0]); // one came from somewhere else
+  await open();
+  assert.ok(!$("make").disabled);
+});
+
+test("one frame by itself has no corners, and a click isn't a drag", async () => {
+  ask = one();
+  await open();
+  assert.ok($("cornerRow").hidden);
+  ask = group();
+  await open();
+  items()[1].fire("pointerdown", { button: 0, clientY: 30 });
+  $("picked").fire("pointermove", { pointerId: 1, clientY: 32 });
+  $("picked").fire("pointerup");
+  items()[1].fire("click");
+  await settle();
+  assert.equal($("name").value, "Frame 2");
+  assert.match(items()[0].textContent, /Frame 1|plane/);
+});
+
+test("a reference point chosen is every frame's, the same place on a profile of another size", async () => {
+  const base = group(), { frames } = base.framePlacements();
+  frames[1].params = { ...frames[1].params, series: "40", bore: 6.8 };
+  ask = { ...base, framePlacements: () => ({ frames }), features: () => frames };
+  await open();
+  $("preview").fire("click", { clientX: 10, clientY: -10 });
+  await settle();
+  $("make").fire("click");
+  await settle();
+  assert.deepEqual(updates()[0].items.map((i) => [i.id, i.reference]), [["f50", [10, 10]], ["f51", [20, 20]]]);
+});
+
+test("new frames share a reference point, and are joined in the list's order", async () => {
+  const plane = (name) => ({ type: "plane", plane: name });
+  await choose("group0", "Aluminum extrusion");
+  await choose("on", "picked");
+  await choose("corner", "butt");
+  assert.equal(stored.corner, "butt");
+  await new Promise((done) => setTimeout(done, 200)); // while a preview is being taken away, nothing is picked
+  for (const fn of events.selectionChanged) fn({ picks: [plane("XY"), plane("XZ")] });
+  await settle();
+  $("preview").fire("click", { clientX: 10, clientY: -10 });
+  await settle();
+  await dragItem(1, 0);
+  $("make").fire("click");
+  await settle();
+  const [{ picks, corner, reference }] = made();
+  assert.deepEqual([picks.map((p) => p.plane), corner, reference, picks.some((p) => p.orient.reference)], [["XZ", "XY"], "butt", [10, 10], false]);
 });
 
 const previews = () => commands.filter(([id]) => id === "extrusionPreview").length;
