@@ -15,7 +15,7 @@ const answers = {
 };
 function start() {
   commands = {}; events = {}; timers = new Set();
-  load("main.js", {
+  load("src/main.js", {
     setInterval: (fn) => { timers.add(fn); return fn; }, clearInterval: (fn) => timers.delete(fn),
     physcad: {
       tx: (text) => text,

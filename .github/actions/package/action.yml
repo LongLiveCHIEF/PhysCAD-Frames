@@ -13,13 +13,13 @@ runs:
         # The same files as FILES in tasks/release.mjs, which packages releases made on your own computer.
         files: |
           plugin.json
-          main.js
-          build.js
-          sketch.js
-          profiles.json
-          panel.html
-          panel.js
-          groups.html
-          groups.js
-          icon.svg
-          groups.svg
+          src/main.js
+          src/build.js
+          src/sketch.js
+          src/profiles.json
+          src/panels/panel.html
+          src/panels/panel.js
+          src/panels/groups.html
+          src/panels/groups.js
+          src/icons/icon.svg
+          src/icons/groups.svg

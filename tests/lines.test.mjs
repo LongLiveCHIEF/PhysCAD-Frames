@@ -12,7 +12,7 @@ function start() {
     "document.getJson": () => ({ json: JSON.stringify(doc) }),
     extrusionPreview: () => {},
   };
-  load("main.js", {
+  load("src/main.js", {
     setInterval: () => 1, clearInterval() {},
     physcad: {
       tx: (text) => text,

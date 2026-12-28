@@ -10,7 +10,7 @@ const api = {
   circle: (x, y, r) => ({ circle: [x, y, r] }),
   polygon: (points) => points.map((p, i) => line(p, points[(i + 1) % points.length])),
 };
-const { build } = load("build.js");
+const { build } = load("src/build.js");
 const bodies = (params) => plain(build({ profile: "t", series: "20", columns: 1, rows: 1, length: 100, bore: 0, ...params }, api).bodies);
 const solidOf = (params) => bodies(params)[0].solid;
 const blankOf = (solid) => (solid.op === "cut" ? solid.solids[0] : solid);

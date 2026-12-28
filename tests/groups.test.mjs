@@ -20,7 +20,7 @@ const addBody = (id, component = "c0") => bodies.set(id, { id, name: `Body of ${
 beforeEach(() => {
   commands = {}; features = new Map(); bodies = new Map(); groups = new Map(); folders = []; next = 1; order = null;
   components = [{ id: "root", parent: null }, { id: "c0", parent: "root" }];
-  load("main.js", {
+  load("src/main.js", {
     setInterval: () => 1, clearInterval() {},
     physcad: {
       tx: (text, ...args) => text.replace(/\{(\d+)\}/g, (_, i) => args[i]),

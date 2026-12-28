@@ -1,5 +1,5 @@
 // Builds one frame member: a T-slot or V-slot extrusion, or any other profile run along Z (runs in PhysCAD's engine sandbox: pure, no `physcad`).
-/// <reference path="./physcad-plugin.d.ts" />
+/// <reference path="../physcad-plugin.d.ts" />
 
 // Nominal dimensions per series, mm. Makers differ slightly: check yours before relying on a fit.
 //   open: slot opening    lip: thickness of the slot's lips   inner: pocket width behind the lips

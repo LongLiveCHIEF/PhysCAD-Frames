@@ -34,7 +34,7 @@ function plugin({ materials = ["aluminum-6061", "steel-1018", "pvc"] } = {}) {
       list: async () => [],
     },
   };
-  vm.runInNewContext(read("main.js").toString(), { physcad, TextDecoder, console });
+  vm.runInNewContext(read("src/main.js").toString(), { physcad, TextDecoder, console });
   const run = async (id, args = {}) => plain((await commands[id].run(args)) ?? null);
   return { run, features, log, toasts };
 }
@@ -45,7 +45,7 @@ const api = {
   polygon: (p) => p.map((a, i) => ({ line: [a, p[(i + 1) % p.length]] })),
 };
 const engine = vm.createContext({});
-vm.runInContext(read("build.js").toString(), engine);
+vm.runInContext(read("src/build.js").toString(), engine);
 const build = (params) => plain(engine.build(params, api));
 
 // The area inside a loop, exactly: its corners' polygon and each arc's segment.

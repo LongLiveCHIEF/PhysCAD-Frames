@@ -1,12 +1,12 @@
 // The panel: its own sandboxed page, styled like PhysCAD (<pc-number>'s .value is always mm).
 // It makes a body or a sketch or, once a frame group is chosen or an extrusion selected, changes the group's extrusions or that one.
 // build.js is loaded before this, so a sketch gets exactly the outline a body would, and sketch.js, which reads a profile out of one.
-/// <reference path="./physcad-plugin.d.ts" />
+/// <reference path="../../physcad-plugin.d.ts" />
 const $ = (id) => /** @type {any} */ (document.getElementById(id));
 const FIELDS = ["profile", "series", "columns", "rows", "length", "bore", "along"];
 const DEFAULT_BORE = { 20: 4.2, 30: 6.8, 40: 6.8 };
 const make = $("make");
-let editing = null; // what is being changed: { group, name, frames }, a frame group or (group: null) one extrusion; null: making new ones
+let editing = null; // what is being changed: { group, name, frames, called (id -> name) }, a frame group or (group: null) one extrusion; null: making new ones
 let making = false; // a new one is being set up: clicking an extrusion places it there, instead of changing that extrusion
 
 let reference = { at: [0, 0], label: "Center" }; // the profile's point that is placed
@@ -400,13 +400,15 @@ async function follow() {
   draftId = "?"; // a preview may have been left here
   return switched;
 }
+// PhysCAD closes an open right-click menu whenever one of its commands runs, also one that only reads, such as document.get (which
+// physcad.model.document() runs too). So nothing here may run one on a timer: document.current() and features.list() aren't commands.
 // PhysCAD has no event for switching documents, and the selection needn't change with it. Nor for changes to the
 // model, which put the draft back as it was first added: it's shown again then, once no tool is in use.
 let tool = null;
-physcad.events.on("toolChanged", (e) => { tool = e.tool; pickLines(); });
+physcad.events.on("toolChanged", (e) => { tool = e.tool; pickLines(); if (!tool) checkModel(); });
 
 // Lines of a closed shape can only be picked with PhysCAD's filter set to lines: pickLines in main.js does that where it's
-// needed. PhysCAD doesn't say when a sketch is shown, hidden or closed, so it's asked again every second while picking.
+// needed. PhysCAD doesn't say when a sketch is shown or hidden, so it's asked again with each click in the model, and when the pointer comes here.
 let lines = false, asking = null, again = false;
 function pickLines() {
   again = true;
@@ -425,19 +427,27 @@ function pickLines() {
   })();
 }
 const pickable = () => onPicked() && (editing ? !!placingFor || !editing.group || picking : picking); // whether a click in the model is used
-setInterval(() => { if (pickable()) pickLines(); }, 1000);
+let wasPickable = false;
+function followPicking() { if (pickable() !== wasPickable) { wasPickable = !wasPickable; pickLines(); } }
 physcad.events.on("workspaceChanged", pickLines);
 setInterval(async () => {
   const doc = (await physcad.document.current().catch(() => null))?.id;
   if (doc && home && doc !== home) return addPicked();
   if (editing) return checkEdited();
-  const before = model;
+  const before = own;
   if (!before || tool || previewing || working) return;
+  const now = await ownNow().catch(() => null);
+  if (now && now !== before && own === before) await checkModel();
+}, 500);
+/** Shows the draft again if the model has changed since. */
+async function checkModel() {
+  const before = model;
+  if (editing || !before || tool || previewing || working) return;
   const now = await modelNow().catch(() => null);
   if (!now || now === before || model !== before || tool || previewing || working) return;
   if (now.includes('"draft":true')) preview(true);
-  else { draftId = showing = model = null; layout(); } // undone or deleted: it stays away until the next change here
-}, 500);
+  else { draftId = showing = model = own = null; layout(); } // undone or deleted: it stays away until the next change here
+}
 
 // A picked sketch line is what the extrusion runs along, at the line's length. *Length from* goes back to what it was
 // once no line is left, unless it's been changed by hand meanwhile.
@@ -582,7 +592,7 @@ async function load(group, id) {
     found.push([p, about || await describe(p), params, placed]);
   }
   if (!editing) creating = { fields: Object.fromEntries(FIELDS.map((f) => [f, $(f).value])), lengthFrom: before || $("lengthFrom").value, group: LEVELS.map((s) => s.value), section, reference };
-  editing = { group: group.id, name: group.id ? group.name : frames[0]?.name, frames: frames.map((f) => f.id) };
+  editing = { group: group.id, name: group.id ? group.name : frames[0]?.name, frames: frames.map((f) => f.id), called: new Map(frames.map((f) => [f.id, f.name])) };
   geometry = []; names.clear(); orients.clear(); kept.clear(); settings.clear();
   placingFor = null;
   picking = true;
@@ -649,6 +659,9 @@ async function checkEdited() {
   const now = editing, busyNow = () => working || previewing || editing !== now;
   if (busyNow()) return;
   const all = await physcad.features.list().catch(() => null);
+  const renamed = busyNow() ? [] : (all ?? []).filter((f) => now.called.has(f.id) && now.called.get(f.id) !== f.name);
+  for (const f of renamed) setName(now, f.id, f.name); // in the timeline, or by Undo
+  if (renamed.length) layout();
   const same = (id) => { const f = all.find((x) => x.id === id); return f && settings.get(id).has(JSON.stringify(f.params)); };
   if (!all || busyNow() || now.frames.every(same)) return;
   adding = adding.then(async () => { if (!busyNow()) await reload(); }).catch(fail);
@@ -662,6 +675,40 @@ async function reload() {
   await stopEditing();
   layout();
   await showGroups("");
+}
+// The name in the timeline of the frame that's shown. It's saved on leaving the box, not with Update.
+const namedFrame = () => (editing && activePick()?.frame) || null; // null: there's none, or it isn't made yet
+function setName(now, id, name) {
+  now.called.set(id, name);
+  if (!now.group) now.name = name;
+  if (editing !== now) return;
+  const p = geometry.find((x) => x.frame === id);
+  if (p?.type === "unknown") { p.name = name; names.get(keyOf(p)).text = names.get(keyOf(p)).text.replace(/^.*(?= \u00b7 )/, () => name); } // it's listed by its name
+}
+let typing = null; // whose name is being typed, as { id, now, doc }: another may be shown before the box is left
+let renaming = Promise.resolve();
+const startTyping = () => { const id = namedFrame(); typing = id && { id, now: editing, doc: home }; };
+$("name").addEventListener("focus", () => { startTyping(); });
+$("name").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") $("name").value = typing?.now.called.get(typing.id) ?? "";
+  if (e.key === "Enter" || e.key === "Escape") $("name").blur();
+});
+$("name").addEventListener("blur", () => { saveName(); layout(); });
+function saveName() {
+  const was = typing, to = $("name").value.trim();
+  typing = null;
+  if (!was || !to || to === was.now.called.get(was.id)) return;
+  was.before = was.now.called.get(was.id);
+  setName(was.now, was.id, to); // at once, so the box doesn't show the old one meanwhile
+  renaming = renaming.then(() => rename(was, to)).catch(fail);
+}
+async function rename({ id, now, doc, before }, to) {
+  await previewing;
+  // Only the name is to be kept, not the changes that show.
+  if (editing === now && previewed) { await physcad.features.endPreview(); previewed = ""; }
+  try { await physcad.commands.run("feature.rename", { id, name: to }, { docId: doc }); }
+  catch (e) { setName(now, id, before); throw e; }
+  finally { layout(); if (editing === now) preview(); }
 }
 $("fresh").addEventListener("click", () => {
   adding = adding.then(async () => {
@@ -747,6 +794,7 @@ let adding = Promise.resolve(); // one at a time, in the order picked
 function addPicked() {
   adding = adding.then(async () => {
     if (await follow()) {
+      pickLines();
       already = pickSet((await physcad.model.selection()).selection ?? []);
       held = true;
     }
@@ -788,6 +836,8 @@ function remove(gone) {
 
 // ---- The preview in the model: a draft of what Create would make, kept up with the list and the choices.
 let model = null; // the timeline as it was when the draft was shown
+let own = null; // and this plugin's features: a change to the model takes the preview's settings off the draft
+const ownNow = async () => JSON.stringify((await physcad.features.list()).map(({ id, params, suppressed }) => [id, params, !!suppressed]));
 const modelNow = async () => {
   const { timeline } = await physcad.commands.run("document.get", {}, { docId: home });
   return JSON.stringify(timeline.map(({ state, message, bodies, ...rest }) => rest));
@@ -834,7 +884,7 @@ async function endPreview() {
   ending = true;
   try { await physcad.commands.run("extrusionPreview", {}, { docId: home }); }
   finally { setTimeout(() => { ending = false; if (sketching()) preview(); }, 150); }
-  draftId = showing = model = null;
+  draftId = showing = model = own = null;
   unseen = 0;
 }
 function preview(again = false) {
@@ -863,6 +913,7 @@ function preview(again = false) {
         draftId = id;
         unseen = missing;
         model = id && await modelNow();
+        own = id && await ownNow();
       }
     } catch (e) {
       // Refused because another document is in front now: the list is about to start again for that one.
@@ -949,6 +1000,7 @@ function orientHint() {
 }
 
 function layout() {
+  followPicking();
   for (const row of document.querySelectorAll(".slotted")) row.hidden = !!section;
   const sketch = sketching(), existing = $("target").value === "existing";
   $("outputRow").hidden = !!editing;
@@ -968,6 +1020,13 @@ function layout() {
   $("bodyOptions").hidden = sketch;
   $("editing").hidden = !editing;
   $("editing").firstElementChild.textContent = editing ? `Editing ${editing.name}` : "";
+  const named = namedFrame();
+  $("nameRow").hidden = !named;
+  if (typing && (typing.id !== named || typing.now !== editing)) saveName(); // before the box shows another's
+  if (!typing) {
+    $("name").value = editing?.called.get(named) ?? "";
+    if (document.activeElement === $("name")) startTyping();
+  }
   $("groupNameRow").hidden = $("group").value !== "new";
   $("bodyPlaneRow").hidden = onPicked();
   showGeometry();
@@ -993,6 +1052,7 @@ function picked(list) {
   const own = (list ?? []).filter((p) => !isDraft(p));
   if (list?.length && !own.length) return; // only the preview was clicked
   picks = own;
+  if (pickable()) pickLines();
   framed = {}; // a face may have moved since
   layout();
   if (!ending) addPicked();
@@ -1030,7 +1090,7 @@ async function showGroups(chosen = $("group").value) {
   $("groupName").placeholder = `Frame group ${n}`;
   $("groupNameRow").hidden = $("group").value !== "new";
 }
-document.documentElement.addEventListener("pointerenter", () => { showGroups().catch(() => {}); refreshSketches().catch(() => {}); }); // nobody asked for this
+document.documentElement.addEventListener("pointerenter", () => { showGroups().catch(() => {}); refreshSketches().catch(() => {}); if (pickable()) pickLines(); checkModel(); }); // nobody asked for this
 /** Makes bodies, in the group chosen. The next ones go in the same group. */
 async function create(place, opts) {
   const group = $("group").value, groupName = $("groupName").value.trim();
@@ -1110,6 +1170,7 @@ make.addEventListener("click", () => busy(async () => {
   if (made) await load(made); // its frames stay listed, to be changed or added to
 }));
 async function update() {
+  await renaming; // the panel may close after this
   const on = activePick(), { group } = editing;
   const { ids } = await physcad.commands.run("framesUpdate", { items: changes(), ...(group ? { group } : {}) }, { docId: home }).catch((e) => { previewed = "?"; throw e; }); // it took the preview away
   if (!group && editing.frames[0] === physcad.panel.feature?.id) return physcad.panel.close(); // opened from its tile, only for this
@@ -1133,14 +1194,15 @@ $("openSketch").addEventListener("click", () => physcad.commands.run("sketch.edi
   for (const f of ["direction", "turn"]) starts.other[f] = (await physcad.storage.get(f)) ?? starts.other[f];
   activate();
   picks = (await physcad.model.selection()).selection ?? [];
-  // Opened for an extrusion: from its timeline tile, or because it was selected.
+  // Opened for an extrusion: from its timeline tile, or with it selected. Selecting one doesn't open the panel: that would also
+  // happen on a right-click, and what the panel runs as it opens closes PhysCAD's menu.
   // Or for a group, from its tile.
   const tile = physcad.panel.group, group = tile && (await readGroups()).find((g) => g.id === tile.data?.group && g.frames.length);
   if (group) {
     await follow();
     await (adding = adding.then(() => load(group)));
   }
-  const id = !group && (physcad.panel.feature?.id ?? (await physcad.commands.run("frameToEdit", {}))?.id);
+  const id = !group && (physcad.panel.feature?.id ?? (picks.length === 1 ? await frameOf(picks[0]) : null));
   if (id) {
     await follow();
     await (adding = adding.then(() => editFrame(id)));

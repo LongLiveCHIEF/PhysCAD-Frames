@@ -1,6 +1,6 @@
 // The Frame groups panel: every group with its frames, and the frames in none. Frames are picked in the model.
 // The work is done by the frameGroup commands, in main.js.
-/// <reference path="./physcad-plugin.d.ts" />
+/// <reference path="../../physcad-plugin.d.ts" />
 const $ = (id) => /** @type {any} */ (document.getElementById(id));
 const fail = (e) => physcad.ui.toast(e.message, "error");
 const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
@@ -9,6 +9,7 @@ let home = null; // the document shown
 let groups = [], single = []; // as frameGroups gives them
 let selected = []; // the bodies selected in PhysCAD
 let problem = null; // why they couldn't be read: no document is open, say
+let made = ""; // this plugin's features when they were read
 let shown = "";
 let working = false;
 
@@ -32,9 +33,34 @@ function frameRow(f, group) {
   const name = button("", `Select ${f.name} in the model`, () => select([f]));
   name.className = "frame";
   name.append(f.name, " ", element("small", f.profile));
-  row.append(name);
+  const edit = element("button", "Rename", { title: `Rename ${f.name}`, disabled: working });
+  edit.setAttribute("aria-label", edit.title);
+  edit.addEventListener("click", () => rename(f, group, row));
+  row.append(name, edit);
   if (group && !f.fixed) row.append(button("\u00d7", `Take ${f.name} out of ${group.name}`, () => run("frameGroupChange", { id: group.id, remove: [f.id] })));
   return row;
+}
+/** Makes a frame's row a box to type its name in. Enter or leaving it saves the name, Escape doesn't. */
+function rename(f, group, row) {
+  const box = element("input", "", { type: "text", value: f.name, maxLength: 80 });
+  let done = false;
+  const finish = (save) => {
+    if (done) return; // taking the box away leaves it too
+    done = true;
+    const to = box.value.trim(), renamed = save && to && to !== f.name, drawn = shown === state();
+    if (renamed) for (const x of [f, ...single, ...groups.flatMap((g) => g.frames)]) if (x.id === f.id) x.name = to;
+    // Only this row is drawn again: a click on another one's button may be what left the box.
+    row.replaceWith(frameRow(f, group));
+    if (drawn) shown = state();
+    if (!renamed) return void refresh(); // what changed meanwhile isn't shown yet
+    run("feature.rename", { id: f.id, name: to }).catch(fail).then(refresh);
+  };
+  box.setAttribute("aria-label", `Name of ${f.name}`);
+  box.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === "Escape") finish(e.key === "Enter"); });
+  box.addEventListener("blur", () => finish(true));
+  row.replaceChildren(box);
+  box.focus();
+  box.select();
 }
 
 function groupSection(g) {
@@ -69,10 +95,11 @@ function groupSection(g) {
   return section;
 }
 
+const state = () => JSON.stringify([groups, single, selected, working, problem]); // all that is drawn
 function layout() {
   // Not under someone typing a name: leaving the box draws it.
   if (document.activeElement?.tagName === "INPUT" && !working) return;
-  const now = JSON.stringify([groups, single, selected, working, problem]);
+  const now = state();
   if (now === shown) return;
   shown = now;
   const more = loose(), taken = selected.length && groups.some((g) => g.frames.some((f) => selected.includes(f.id)));
@@ -89,7 +116,15 @@ function layout() {
   $("single").querySelector("ul").replaceChildren(...single.map((f) => frameRow(f)));
 }
 
-// PhysCAD doesn't say when the model changes, so it's read again whenever something is picked or the pointer comes here.
+// PhysCAD doesn't say when the model changes, so it's read again whenever the pointer comes here, or something is picked and
+// the frames have changed. Not with every pick: reading it runs a PhysCAD command, which closes a right-click menu that just opened.
+const madeNow = async () => JSON.stringify((await physcad.features.list()).filter((f) => !f.params.draft).map(({ id, name, params }) => [id, name, params]));
+async function picked({ picks = [] }) {
+  const same = await Promise.all([physcad.document.current(), madeNow()]).then(([doc, now]) => doc.id === home && now === made, () => false);
+  if (!same || reading || problem) return refresh();
+  selected = [...new Set(picks.map((p) => p.body).filter(Boolean))];
+  layout();
+}
 let stale = false, reading = null;
 function refresh() {
   stale = true;
@@ -99,6 +134,7 @@ function refresh() {
       while (stale) {
         stale = false;
         home = (await physcad.document.current()).id;
+        made = await madeNow();
         ({ groups, single } = await run("frameGroups", {}));
         const picks = (await physcad.model.selection()).selection ?? [];
         selected = [...new Set(picks.map((p) => p.body).filter(Boolean))];
@@ -122,7 +158,7 @@ async function change(act) {
 }
 
 $("create").addEventListener("click", () => { const frames = loose().map((f) => f.id); change(() => run("frameGroupCreate", { frames })); });
-physcad.events.on("selectionChanged", refresh);
+physcad.events.on("selectionChanged", picked);
 physcad.events.on("documentOpened", refresh);
 document.documentElement.addEventListener("pointerenter", refresh);
 refresh();

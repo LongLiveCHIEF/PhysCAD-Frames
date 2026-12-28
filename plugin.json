@@ -6,41 +6,42 @@
   "license": "MIT",
   "copyright": "Copyright (c) 2026 Brian Vanderbusch",
   "description": "A physcad plugin that generates frames based on user-defined parameters.",
+  "homepage": "https://github.com/LongLiveCHIEF/PhysCAD-frames",
   "apiVersion": 1,
-  "main": "main.js",
-  "icon": "icon.svg",
+  "main": "src/main.js",
+  "icon": "src/icons/icon.svg",
   "permissions": ["model.read", "model.write", "view", "ui"],
   "ui": [
     {
       "id": "panel",
       "title": "Frames",
-      "html": "panel.html",
+      "html": "src/panels/panel.html",
       "place": "right"
     },
     {
       "id": "groups",
       "title": "Frame groups",
-      "html": "groups.html",
+      "html": "src/panels/groups.html",
       "place": "right"
     }
   ],
   "features": [
     {
       "kind": "extrusion",
-      "title": "Aluminum Extrusion",
-      "build": "build.js",
+      "title": "Frame",
+      "build": "src/build.js",
       "panel": "panel"
     }
   ],
   "devIgnore": [
     ".mcp.json",
+    "*.autosave",
     "*.d.ts",
     "jsconfig.json",
     "tsconfig.json",
     "README.md",
     "CHANGELOG.md",
     "CONTRIBUTING.md",
-    "src/**",
     "docs/**",
     "tasks/**",
     "tests/**",

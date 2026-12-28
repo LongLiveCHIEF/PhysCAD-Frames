@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
-import { read } from "./load.mjs";
+import { read, scriptsOf } from "./load.mjs";
 
 const plugin = JSON.parse(read("plugin.json"));
 
@@ -21,7 +21,7 @@ test("releases package the same files from GitHub as from your own computer", ()
 
 test("each panel's scripts exist and parse", () => {
   for (const { html } of plugin.ui) {
-    const scripts = [...read(html).matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);
+    const scripts = scriptsOf(html);
     assert.ok(scripts.length, `${html} loads no script`);
     for (const src of scripts) new vm.Script(read(src), { filename: src });
   }

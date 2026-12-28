@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import vm from "node:vm";
-import { plain, read } from "./load.mjs";
+import { plain, read, scriptsOf } from "./load.mjs";
 
 const PROFILE = "+Provide from sketch";
 const doc = JSON.parse(read("tests/basic.physcad"));
@@ -33,17 +33,17 @@ class Element {
   focus() {}
 }
 
-let $, ask, commands, sketches, stored, toasts;
+let $, ask, commands, sketches, stored, toasts, tick, timers, events;
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
 async function open() {
   const elements = {};
   $ = (id) => (elements[id] ??= new Element());
-  const html = read("panel.html");
+  const html = read("src/panels/panel.html");
   for (const [, tag, id] of html.matchAll(/<([\w-]+)[^>]*? id="(\w+)"/g)) elements[id] = new Element(tag);
   for (const [, id, value] of html.matchAll(/ id="(\w+)"[^>]*? value="([^"]*)"/g)) $(id).value = /^[\d.]+$/.test(value) ? Number(value) : value;
   $("editing").append(new Element());
   $("count").append(new Element(), new Element());
-  commands = [];
+  commands = []; timers = []; events = {};
   const answers = {
     "document.get": () => ({ timeline: [...sketches.map(({ id, name, suppressed }) => ({ id, name, suppressed, type: "sketch" })), { id: "f25", type: "extrude", name: "Extrude 1" }] }),
     "sketch.get": ({ sketch }) => sketches.find((s) => s.id === sketch),
@@ -61,17 +61,17 @@ async function open() {
     },
     Option: class extends Element { constructor(text, value, _, selected = false) { super("option"); Object.assign(this, { text, own: value, selected }); } },
     DOMPoint: class { constructor(x, y) { this.x = x; this.y = y; } matrixTransform() { return this; } },
-    ResizeObserver: class { observe() {} }, requestAnimationFrame() {}, setInterval() {}, setTimeout, console,
+    ResizeObserver: class { observe() {} }, requestAnimationFrame() {}, setInterval: (fn, ms) => { timers.push(fn); if (ms === 500) tick = fn; }, setTimeout, console,
     physcad: {
-      units: () => "mm", panel: {}, events: { on() {} },
+      units: () => "mm", panel: {}, events: { on: (name, fn) => { (events[name] ??= []).push(fn); } },
       storage: { get: async (k) => stored[k], set: async (k, v) => { stored[k] = plain(v); } },
       ui: { toast: async (text) => { toasts.push(text); }, workspace: async () => "model" },
-      model: { selection: async () => ({ selection: [] }) }, document: { current: async () => ({ id: "d1" }) },
-      features: { list: async () => [], endPreview: async () => {} },
+      model: { selection: async () => ({ selection: plain(ask.selected ?? []) }) }, document: { current: async () => ({ id: "d1" }) },
+      features: { list: async () => plain(ask.features?.() ?? []), endPreview: async () => {} },
       commands: { run: async (id, args = {}) => { commands.push([id, plain(args)]); return plain(answers[id]?.(args) ?? null); } },
     },
   });
-  for (const [, src] of html.matchAll(/<script src="([^"]+)"/g)) vm.runInContext(read(src), context, { filename: src });
+  for (const src of scriptsOf("src/panels/panel.html")) vm.runInContext(read(src), context, { filename: src });
   await settle();
 }
 async function choose(id, value) { $(id).value = value; $(id).fire("change"); await settle(); }
@@ -201,9 +201,10 @@ test("a new frame is made from the sketch as it is then", async () => {
 test("a frame being changed keeps its copy of the profile until the sketch is chosen again", async () => {
   const section = { format: 1, id: `sketch:${triangle.id}`, name: "Triangle", group: [], loops: [[{ circle: [0, 0, 3] }]], material: "oak" };
   ask = {
-    frameToEdit: () => ({ id: "f50" }),
+    selected: [{ type: "face", body: "f50", face: "x" }],
     framePlacements: () => ({ frames: [{ id: "f50", name: "Frame", params: { section, length: 100, along: "start", reference: [0, 0] }, placed: { picks: [{ type: "plane", plane: "XY" }], direction: "out", turn: 0 } }] }),
     framesPreview: () => ({ shown: {}, unseen: 0 }), framesUpdate: () => ({ ids: [] }),
+    features: () => [{ id: "f50", name: "Frame", params: { section } }],
   };
   await open();
   assert.equal($("group0").value, PROFILE);
@@ -219,6 +220,158 @@ test("a frame being changed keeps its copy of the profile until the sketch is ch
   assert.equal(items[0].section.material, "oak");
 });
 
+const one = (name = "Frame 1", params = { profile: "t", series: "20", columns: 1, rows: 1, bore: 4.2, length: 100, along: "start", reference: [0, 0] }) => ({
+  selected: [{ type: "face", body: "f50", face: "x" }],
+  framePlacements: () => ({ frames: [{ id: "f50", name, params, placed: { picks: [{ type: "plane", plane: "XY" }], direction: "out", turn: 0 } }] }),
+  framesPreview: () => ({ shown: {}, unseen: 0 }), framesUpdate: () => ({ ids: [] }),
+  features: () => [{ id: "f50", name, params }],
+});
+async function type(name) { $("name").fire("focus"); $("name").value = name; $("name").fire("blur"); await settle(); }
+const renames = () => commands.filter(([id]) => id === "feature.rename").map(([, args]) => args);
+
+test("one frame can be renamed, without Update", async () => {
+  assert.ok($("nameRow").hidden); // nothing is being changed
+  ask = one();
+  await open();
+  assert.ok(!$("nameRow").hidden);
+  assert.equal($("name").value, "Frame 1");
+  await type("  Left leg ");
+  assert.deepEqual(renames(), [{ id: "f50", name: "Left leg" }]);
+  assert.equal($("name").value, "Left leg");
+  assert.equal($("editing").firstElementChild.textContent, "Editing Left leg");
+  assert.ok($("make").disabled);
+});
+
+test("the panel opens on the frame that is selected, but not on one of several or on another body", async () => {
+  const face = (body) => ({ type: "face", body, face: "x" });
+  ask = one();
+  await open();
+  assert.equal($("make").textContent, "Update");
+  for (const selected of [[], [face("f50"), face("f51")], [face("plate")]]) {
+    ask = { ...one(), selected };
+    await open();
+    assert.equal($("make").textContent, "Create");
+  }
+});
+
+test("an empty name, or the one it has, changes nothing", async () => {
+  ask = one();
+  await open();
+  await type(" ");
+  assert.equal($("name").value, "Frame 1");
+  await type("Frame 1");
+  assert.deepEqual(renames(), []);
+});
+
+test("a rename that fails says why, and the name goes back", async () => {
+  ask = { ...one(), "feature.rename": () => { throw new Error("No"); } };
+  await open();
+  await type("Left leg");
+  assert.deepEqual(toasts, ["No"]);
+  assert.equal($("name").value, "Frame 1");
+});
+
+test("a rename comes before an update, and leaves its changes to be saved", async () => {
+  ask = one();
+  await open();
+  await choose("length", 200);
+  await type("Left leg");
+  assert.ok(!$("make").disabled);
+  assert.equal(commands.filter(([id]) => id === "framesUpdate").length, 0);
+  assert.equal(commands.filter(([id]) => id === "framesPreview").length, 2); // shown again after it
+  $("name").fire("focus"); $("name").value = "Right leg"; $("name").fire("blur"); $("make").fire("click");
+  await settle();
+  const order = commands.map(([id]) => id);
+  assert.ok(order.lastIndexOf("feature.rename") < order.indexOf("framesUpdate"));
+});
+
+test("a name changed in the timeline shows, but not over one being typed", async () => {
+  ask = one();
+  await open();
+  const { params } = ask.features()[0];
+  ask.features = () => [{ id: "f50", name: "Post", params }];
+  $("name").fire("focus"); $("name").value = "Le";
+  await tick(); await settle();
+  assert.equal($("name").value, "Le");
+  $("name").value = ""; $("name").fire("blur");
+  assert.equal($("name").value, "Post");
+});
+
+/** Two frames in a group: one on a plane, and one that it isn't known of what it's on. */
+function group() {
+  const base = one(), [{ params }] = base.features(), called = { f50: "Frame 1", f51: "Frame 2" };
+  const frames = () => Object.entries(called).map(([id, name]) => ({ id, name, params }));
+  return {
+    ...base, features: frames,
+    framePlacements: () => ({ frames: frames().map((f) => ({ ...f, placed: f.id === "f50" ? { picks: [{ type: "plane", plane: "XY" }], direction: "out", turn: 0 } : null })) }),
+    frameGroups: () => ({ groups: [{ id: "g1", name: "Legs", frames: frames(), others: 0 }] }),
+    "feature.rename": ({ id, name }) => { called[id] = name; },
+  };
+}
+const items = () => $("picked").children.map((li) => li.children[0]);
+
+test("in a group, the frame that's shown can be renamed", async () => {
+  ask = group();
+  await open();
+  assert.ok(!$("nameRow").hidden);
+  assert.equal($("name").value, "Frame 1");
+  items()[1].fire("click");
+  await settle();
+  assert.equal($("name").value, "Frame 2");
+  await type("Brace");
+  assert.deepEqual(renames(), [{ id: "f51", name: "Brace" }]);
+  assert.match($("subject").textContent, /^2\. Brace \u00b7 not known/);
+  assert.equal($("editing").firstElementChild.textContent, "Editing Legs"); // still the group's
+  items()[0].fire("click");
+  await settle();
+  assert.equal($("name").value, "Frame 1");
+});
+
+test("choosing another frame while a name is typed renames the one it was typed for", async () => {
+  ask = group();
+  await open();
+  $("name").fire("focus"); $("name").value = "Post";
+  items()[1].fire("click"); // before the box is left, as a click in the model can be
+  await settle();
+  assert.equal($("name").value, "Frame 2");
+  $("name").fire("blur");
+  await settle();
+  assert.deepEqual(renames(), [{ id: "f50", name: "Post" }]);
+  assert.equal($("name").value, "Frame 2");
+});
+
+const previews = () => commands.filter(([id]) => id === "extrusionPreview").length;
+const drafted = (length) => [{ id: "f9", name: "Preview", params: { length, draft: true } }];
+
+test("while a preview shows and geometry is picked, no command runs on a timer: it would close PhysCAD's right-click menus", async () => {
+  ask = { extrusionPreview: () => ({ id: "f9", missing: 0 }), features: () => drafted(100) };
+  await open();
+  await choose("group0", "Aluminum extrusion");
+  assert.ok(previews());
+  for (const on of ["origin", "picked"]) {
+    await choose("on", on);
+    commands = [];
+    for (let i = 0; i < 3; i++) { for (const fn of timers) fn(); await settle(); }
+    assert.deepEqual(commands, []);
+  }
+});
+
+test("a preview is shown again once the model has changed under it", async () => {
+  let list = drafted(100), timeline = "a";
+  ask = { extrusionPreview: () => ({ id: "f9", missing: 0 }), features: () => list, "document.get": () => ({ timeline: [{ id: timeline, params: { draft: true } }] }) };
+  await open();
+  await choose("group0", "Aluminum extrusion");
+  let before = previews();
+  list = drafted(50); timeline = "b"; // back to its first settings
+  await tick(); await settle();
+  assert.equal(previews(), before + 1);
+  before = previews();
+  timeline = "c"; // something else was changed, with a tool
+  for (const fn of events.toolChanged) fn({ tool: null });
+  await settle();
+  assert.equal(previews(), before + 1);
+});
+
 test("there's nothing left to save, import or export profiles with", () => {
-  assert.doesNotMatch(read("panel.html") + read("panel.js"), /[Yy]our own profiles|FrameProfile"|physcad\.files|\b(Import|Export|Share)/);
+  assert.doesNotMatch(read("src/panels/panel.html") + read("src/panels/panel.js"), /[Yy]our own profiles|FrameProfile"|physcad\.files|\b(Import|Export|Share)/);
 });

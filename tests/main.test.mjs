@@ -10,7 +10,7 @@ beforeEach(async () => {
     "timeline.delete": ({ id }) => { features.delete(id); },
     "document.getJson": () => ({ json: JSON.stringify({ features: [...features.values()] }) }),
   };
-  load("main.js", {
+  load("src/main.js", {
     setInterval: () => 1, clearInterval() {},
     physcad: {
       tx: (text, ...args) => text.replace(/\{(\d+)\}/g, (_, i) => args[i]),

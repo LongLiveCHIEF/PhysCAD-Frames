@@ -73,7 +73,8 @@ length runs straight out of it: **XY** along +Z, **XZ** along −Y or **YZ** alo
 - The sketch doesn't have to be open: click any line, arc or circle of a sketch that shows, except construction lines. When one of
   them belongs to a closed shape, the panel sets PhysCAD's selection filter to lines while you pick, as a click would take
   the whole shape otherwise. Faces and origin planes can't be clicked then: hide the sketch, or set the filter to all yourself. The filter
-  goes back to all when you turn **+** off, start a PhysCAD tool, open a sketch or close the panel.
+  goes back to all when you turn **+** off, start a PhysCAD tool, open a sketch or close the panel. After showing or hiding a sketch,
+  click in the model or move the pointer over the panel for the filter to follow.
 - Picking a line of a sketch runs the extrusion along it, at the line's length: it starts with *Direction* **Flat** and *Turn* 0°, and
   *Length from* changes to **Picked edges**, for as long as a line is in the list.
 - To run an extrusion along a body's edge, choose *Direction* **Flat** and *Length from* **Picked edges**: it then
@@ -89,8 +90,9 @@ or leave that empty to have it numbered. Choosing a group you have already [list
 ## Changing extrusions
 
 Choose a group under *Frame group*, or click any extrusion in it, in the model or under Bodies: the panel lists all of the group's extrusions under *Geometry*,
-as they were when you made them, each with its own profile, length and orientation. Clicking one opens the panel if it isn't open yet (not with
-several selected, or a PhysCAD tool in use). An extrusion that's in no group is listed by itself.
+as they were when you made them, each with its own profile, length and orientation. An extrusion that's in no group is listed by itself.
+
+Selecting an extrusion doesn't open the panel. If it's closed, select one and press the **Frames** toolbar button, or double-click the extrusion in the timeline.
 
 - Click an item in the list, or an extrusion in the model, to show its settings.
 - *Change for* says what a change to the profile, its measurements or its length applies to: **All frames** or **Only this one**. It starts on
@@ -100,6 +102,8 @@ several selected, or a PhysCAD tool in use). An extrusion that's in no group is 
   in no group, just click its new place; you only need **Move** to put it on another extrusion.
 - **Update** saves it all, as one step for Undo. Until then the model previews it: the one shown under *Orientation* as it will be, with
   any new ones, and the others that change drawn over what they are now. Changes not saved are lost when you go on to another group.
+- **Frame name** renames the extrusion that is shown, in a group or not, when you press Enter or leave the box: a step of its own for Undo, without
+  **Update**. A new one in the list has no name until it's made.
 - **New frame** goes back to making new ones.
 - To delete an extrusion, delete it in PhysCAD. To take one out of its group, use the [Frame groups](#frame-groups) panel.
 - For one made by an earlier version, the panel works out what it's on. If it can't, the list says so, and it stays where it is until you move it.
@@ -136,6 +140,8 @@ a panel that lists every group with its frames, each with its profile and length
   an existing group lists its frames, to change them or add to them.
 - Click a group's name to change it. **Select** selects its frames in the model, **Add selected** adds the selected ones that are in no
   group, **×** takes a frame out, and **Ungroup** takes the group away but keeps its frames.
+- Click a frame to select it in the model.
+- **Rename**, next to a frame, turns its name into a box to type in. Enter or leaving the box saves the name, Escape leaves it as it was.
 - A frame can be in one group only, and a group needs at least two frames.
 - If a frame of a group is deleted, PhysCAD marks the group as failed. **Repair** in the panel leaves the deleted one out.
 
@@ -161,7 +167,7 @@ things on, and so are the profile's four outer corners, the corners of the box a
 
 ## Dimensions
 
-Slot dimensions are nominal (the `SERIES` table in build.js). Makers differ slightly: check them
+Slot dimensions are nominal (the `SERIES` table in src/build.js). Makers differ slightly: check them
 against your supplier's drawing before relying on a fit. The V-slot opening is only a scaled guess for
 the 30 and 40 series; many "4040 V-slot" parts are really the 20 series with 2 columns and 2 rows.
 
@@ -194,21 +200,23 @@ install it the same way. If PhysCAD asks whether to replace the build with an ol
 ## Development
 
 - plugin.json: its name, id, permissions, panels and the "extrusion" feature.
-- build.js: the geometry. main.js: the commands, input checks and the format of a profile (`section`).
-- profiles.json: the standard tube and pipe sizes; main.js says how it's laid out. Tests: `node --test`.
-- sketch.js: reads a profile out of a sketch. tests/basic.physcad: a document whose sketches the tests use.
-- panel.html / panel.js: the panel. groups.html / groups.js: the Frame groups panel.
-- physcad-plugin.d.ts: the plugin API's types. main.js and panel.js point at it
-  (`/// <reference path="./physcad-plugin.d.ts" />`), and jsconfig.json tells the editor about them,
+- src/build.js: the geometry. src/main.js: the commands, input checks and the format of a profile (`section`).
+- src/profiles.json: the standard tube and pipe sizes; main.js says how it's laid out. Tests: `node --test`.
+- src/sketch.js: reads a profile out of a sketch. tests/basic.physcad: a document whose sketches the tests use.
+- src/panels/: panel.html / panel.js, the panel, and groups.html / groups.js, the Frame groups panel. A page names its scripts
+  relative to its own folder; everything else, such as `physcad.plugin.file()` and icons, is relative to plugin.json's.
+- src/icons/: the plugin's icon and the Frame groups button's.
+- physcad-plugin.d.ts: the plugin API's types. The scripts in src/ point at it
+  (such as `/// <reference path="../physcad-plugin.d.ts" />`), and jsconfig.json tells the editor about them,
   so VS Code (or another editor that reads jsconfig.json) offers `physcad.` and its docs as you type.
   Set "checkJs": true in jsconfig.json to have it mark type mistakes too.
 
 PhysCAD runs this folder while it's loaded in developer mode (Preferences, Plugins, Developer: load from folder…)
-and starts it again whenever a file here changes. To share it, zip the folder's files (plugin.json at the top)
+and starts it again whenever a file here changes. To share it, zip plugin.json and src/ (plugin.json at the top)
 and name the zip something.physcadplugin.
 
-Writing it in TypeScript: put the .ts files in src/, compile them to main.js and panel.js here
-(e.g. `tsc` with a tsconfig.json whose files include physcad-plugin.d.ts), and keep src/ out of the plugin
-with devIgnore (it already is).
+Writing it in TypeScript: put the .ts files in a folder of their own, such as ts/, compile them to the .js files in src/
+(e.g. `tsc` with a tsconfig.json whose files include physcad-plugin.d.ts), and add that folder to devIgnore.
+Don't add src/ there: the plugin runs from it.
 
 A newer PhysCAD may add to the API, but it doesn't update physcad-plugin.d.ts here: after updating PhysCAD, run `mise run update-types`.
