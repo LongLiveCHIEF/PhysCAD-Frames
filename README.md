@@ -47,7 +47,7 @@ To make frames of a profile that isn't listed, draw it in a sketch of the docume
 The sketch has to draw one closed outline at full size, with any holes inside it, out of lines, arcs and circles, 400 at most. If it can't be used, the panel
 says why, such as where there's a gap. Construction geometry isn't part of the profile.
 
-*Orientation* shows the whole sketch, its construction geometry dashed. Any point of it can be the [reference point](#orientation), on the profile or not: ends and
+*Reference point* shows the whole sketch, its construction geometry dashed. Any point of it can be the [reference point](#reference-point), on the profile or not: ends and
 midpoints of lines, ends and centers of arcs, centers of circles, sketch points, and those of construction geometry. To place a frame by a point somewhere else, such as
 the sketch's origin, draw a sketch point there. The four corners of the box around the outline can be used too. *Center* is the middle of the profile's outline.
 
@@ -87,14 +87,37 @@ length runs straight out of it: **XY** along +Z, **XZ** along −Y or **YZ** alo
 **Frame group**, at the top of the panel, puts everything that Create makes in one [group](#frame-groups). For a **New group**, type its name in *Group name*,
 or leave that empty to have it numbered. Choosing a group you have already [lists its extrusions](#changing-extrusions), with whatever you had picked added to them.
 
+## Corners
+
+*Corner type*, under the *Geometry* list, joins the frames that are made together where they meet, such as on lines of a sketch that share an end. They are extended or
+cut to meet, and the preview shows it.
+
+| Corner type | Where two frames meet |
+| --- | --- |
+| **Butt** | The one higher in the list runs through, with a square end, until it covers the other. The lower one is cut flat against its side |
+| **Coped butt** | The same, but the lower one is cut to fit round the higher one's outline, such as a pipe against a pipe. It doesn't go into the slots of a T-slot or V-slot |
+| **Miter** | Both are cut at half the angle between them, measured from the higher one, starting at the outer corner |
+| **None** | They keep the length they were given |
+
+- To change which one is higher, drag an item of the list up or down, or press Alt with the up or down arrow key on it.
+- A frame that ends partway along another stops against it, whichever is higher and also with **Miter**. Two that cross, with no end there, aren't joined.
+- Two in line with each other stop where they touch. Where others meet them there, the two count as one, with the higher one's place in the list.
+- With **Miter**, frames of different widths are still cut at half the angle, so part of the wider one's cut face shows.
+- *Length* stays the one you set or the line's own. The body's name in PhysCAD has the length over all after the cuts, for a cut list.
+- To change the corners later, keep the frames in a [frame group](#frame-groups) and [open the group](#changing-extrusions): the type and the order can be changed there, and saved with **Update**. For
+  frames made without a group, put them in one first.
+- Change, move or resize a frame in the panel and those joined with it are cut again to match. Frames moved with PhysCAD's own tools aren't.
+- A frame that can't be cut, such as one too short for its corners, keeps its length, and a message says so.
+
 ## Changing extrusions
 
 Choose a group under *Frame group*, or click any extrusion in it, in the model or under Bodies: the panel lists all of the group's extrusions under *Geometry*,
-as they were when you made them, each with its own profile, length and orientation. An extrusion that's in no group is listed by itself.
+as they were when you made them, in the order their corners go by, each with its own profile, length and orientation. An extrusion that's in no group is listed by itself.
 
 Selecting an extrusion doesn't open the panel. If it's closed, select one and press the **Frames** toolbar button, or double-click the extrusion in the timeline.
 
 - Click an item in the list, or an extrusion in the model, to show its settings.
+- *Corner type* and the order of the list say how the group's frames are [joined](#corners). A group made without corners starts with **None**.
 - *Change for* says what a change to the profile, its measurements or its length applies to: **All frames** or **Only this one**. It starts on
   *Only this one* if their profiles differ. *Orientation* is always each one's own; **Apply to all** gives it to the rest.
 - Click a sketch line, edge, face or origin plane to add a frame there to the group. The **×** takes a new one off again.
@@ -110,7 +133,7 @@ Selecting an extrusion doesn't open the panel. If it's closed, select one and pr
 
 ## Orientation
 
-Each extrusion has an orientation of its own. Click an item in the *Geometry* list, or click it again in the model, and **Orientation** shows its name
+Each extrusion has an orientation of its own, but all of them go by the same [reference point](#reference-point). Click an item in the *Geometry* list, or click it again in the model, and **Orientation** shows its name
 and settings; the item is also selected in the model, to show which one it is. A change applies to that item only. **Apply to all** gives every
 item in the list the same settings. The next thing picked starts with the settings last given to one of its sort: a sketch line, or anything else.
 A face picked along with edges or corners only says which way is out, so it has none.
@@ -119,9 +142,11 @@ A face picked along with edges or corners only says which way is out, so it has 
 - *Turn* rotates it about the way out.
 - *Along length* chooses the point along the extrusion that is placed: its **Start**, **Middle** or **End**. On an edge or a sketch
   line it goes at the middle. Lying **Flat** at a set length, it lines up with the same point of the line instead, start to start.
-- The reference point, in the profile.
 
-The reference point is the point of the extrusion that lands there. Click it in the preview (a corner, also where
+### Reference point
+
+The reference point is the point of the profile that lands there, the same for every extrusion that is made together. Choosing another for a group changes all of its extrusions; on
+one of another size it's the same place in the profile. Those made by an earlier version keep the points they have until you choose one. Click it in the preview (a corner, also where
 the profile is rounded or doesn't reach the corner of the box around it, a midpoint, a hole's or cavity's center, or the center of a channel's opening, level with the outer face; scroll to
 zoom), and use *Along length* to put it at the start, middle or
 end of the length. It stays put when the size is edited later, so the extrusion grows away from it.
