@@ -6,6 +6,7 @@
   "license": "MIT",
   "copyright": "Copyright (c) 2026 Brian Vanderbusch",
   "description": "A physcad plugin that generates frames based on user-defined parameters.",
+  "homepage": "https://github.com/LongLiveCHIEF/PhysCAD-frames",
   "apiVersion": 1,
   "main": "src/main.js",
   "icon": "src/icons/icon.svg",
@@ -27,7 +28,7 @@
   "features": [
     {
       "kind": "extrusion",
-      "title": "Aluminum Extrusion",
+      "title": "Frame",
       "build": "src/build.js",
       "panel": "panel"
     }
