@@ -1,6 +1,6 @@
 // Profiles drawn in a sketch: reads one out of it, as closed loops of curves build.js can extrude.
 // Loaded by the panel. Pure geometry: nothing here talks to PhysCAD.
-/// <reference path="./physcad-plugin.d.ts" />
+/// <reference path="../physcad-plugin.d.ts" />
 
 const CLOSE = 1e-3; // mm: ends nearer than this are one corner
 const MAX_CURVES = 400;

@@ -1,6 +1,6 @@
 // The Frame groups panel: every group with its frames, and the frames in none. Frames are picked in the model.
 // The work is done by the frameGroup commands, in main.js.
-/// <reference path="./physcad-plugin.d.ts" />
+/// <reference path="../../physcad-plugin.d.ts" />
 const $ = (id) => /** @type {any} */ (document.getElementById(id));
 const fail = (e) => physcad.ui.toast(e.message, "error");
 const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;

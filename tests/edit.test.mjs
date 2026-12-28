@@ -28,7 +28,7 @@ beforeEach(async () => {
     { id: "s", type: "sketch", entities: [{ id: "a", kind: "line", a: [0, 0], b: [300, 0] }, { id: "b", kind: "line", a: [300, 0], b: [300, 200] }] },
     { id: "plate", type: "box" },
   ];
-  load("main.js", {
+  load("src/main.js", {
     setInterval: () => 1, clearInterval() {},
     physcad: {
       tx: (text) => text,

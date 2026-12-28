@@ -1,7 +1,7 @@
 // Frames: the plugin's main script. It runs in its own sandbox (a Worker: no
 // page, no internet), talking to PhysCAD through the global `physcad` (see ./physcad-plugin.d.ts).
 // The geometry itself is in build.js.
-/// <reference path="./physcad-plugin.d.ts" />
+/// <reference path="../physcad-plugin.d.ts" />
 
 // Per series: the default centre bore (tap drill for M5 / M8) and the largest that leaves a sound core.
 const SERIES = { 20: { bore: 4.2, maxBore: 6 }, 30: { bore: 6.8, maxBore: 10 }, 40: { bore: 6.8, maxBore: 13 } };
@@ -62,7 +62,7 @@ function sectionBox({ loops, guides = [], points = [] }) {
   return [0, 1].map((k) => [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))]);
 }
 
-// ---- The standard profiles, from profiles.json. Its families each have their sizes with the walls those come
+// ---- The standard profiles, from src/profiles.json. Its families each have their sizes with the walls those come
 // in, in the family's unit: "1-1/2 x 1" is width x height or, for round ones, a diameter, unless `od` gives that.
 // corner: the outside corner radius in wall thicknesses, as [up to this wall, radius], the first that fits.
 const MM = { mm: 1, in: 25.4 };
@@ -88,7 +88,7 @@ function tube(w, h, wall, radius) {
 let standards = null; // a promise of every standard profile, as { id, name, group, section() }
 const standardProfiles = () => (standards ??= readStandards().catch((e) => { standards = null; throw e; }));
 async function readStandards() {
-  const { families } = JSON.parse(new TextDecoder().decode(await physcad.plugin.file("profiles.json")));
+  const { families } = JSON.parse(new TextDecoder().decode(await physcad.plugin.file("src/profiles.json")));
   return families.flatMap(({ id: family, standard, type, unit, material, name: pattern, corner, sizes }) => {
     const mm = (v) => Math.round(v * MM[unit] * 1e6) / 1e6;
     // JSON puts whole-number sizes before the rest.
@@ -1137,7 +1137,7 @@ physcad.commands.register({
   },
 });
 physcad.commands.register({ id: "openGroups", title: "Frame Groups Panel", description: "Open the Frame groups panel.", run: () => physcad.ui.openPanel("groups") });
-physcad.ui.addToolbarButton({ command: "openGroups", tip: physcad.tx("Frame groups: group frames and see what each group holds"), icon: "groups.svg" });
+physcad.ui.addToolbarButton({ command: "openGroups", tip: physcad.tx("Frame groups: group frames and see what each group holds"), icon: "src/icons/groups.svg" });
 
 // ---- Selecting one extrusion opens the panel to change it. With the panel open already, that sees to it itself.
 let selected = null, toEdit = null;

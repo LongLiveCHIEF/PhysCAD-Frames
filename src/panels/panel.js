@@ -1,7 +1,7 @@
 // The panel: its own sandboxed page, styled like PhysCAD (<pc-number>'s .value is always mm).
 // It makes a body or a sketch or, once a frame group is chosen or an extrusion selected, changes the group's extrusions or that one.
 // build.js is loaded before this, so a sketch gets exactly the outline a body would, and sketch.js, which reads a profile out of one.
-/// <reference path="./physcad-plugin.d.ts" />
+/// <reference path="../../physcad-plugin.d.ts" />
 const $ = (id) => /** @type {any} */ (document.getElementById(id));
 const FIELDS = ["profile", "series", "columns", "rows", "length", "bore", "along"];
 const DEFAULT_BORE = { 20: 4.2, 30: 6.8, 40: 6.8 };

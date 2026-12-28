@@ -10,7 +10,7 @@
     "noEmit": true
   },
   "include": [
-    "*.js",
+    "src/**/*.js",
     "physcad-plugin.d.ts"
   ]
 }

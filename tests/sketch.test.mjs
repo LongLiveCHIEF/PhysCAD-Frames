@@ -5,7 +5,7 @@ import { test } from "node:test";
 import vm from "node:vm";
 
 const context = vm.createContext({});
-for (const file of ["sketch.js", "build.js"]) vm.runInContext(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), context);
+for (const file of ["src/sketch.js", "src/build.js"]) vm.runInContext(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), context);
 // Copied out of the context, or deepEqual sees another realm's arrays.
 const profile = (entities) => JSON.parse(JSON.stringify(context.profileFromSketch(entities)));
 const refused = (entities, message) => assert.throws(() => context.profileFromSketch(entities), (e) => message.test(e.message));

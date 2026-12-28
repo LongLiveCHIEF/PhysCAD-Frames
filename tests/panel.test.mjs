@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import vm from "node:vm";
-import { plain, read } from "./load.mjs";
+import { plain, read, scriptsOf } from "./load.mjs";
 
 const PROFILE = "+Provide from sketch";
 const doc = JSON.parse(read("tests/basic.physcad"));
@@ -38,7 +38,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setI
 async function open() {
   const elements = {};
   $ = (id) => (elements[id] ??= new Element());
-  const html = read("panel.html");
+  const html = read("src/panels/panel.html");
   for (const [, tag, id] of html.matchAll(/<([\w-]+)[^>]*? id="(\w+)"/g)) elements[id] = new Element(tag);
   for (const [, id, value] of html.matchAll(/ id="(\w+)"[^>]*? value="([^"]*)"/g)) $(id).value = /^[\d.]+$/.test(value) ? Number(value) : value;
   $("editing").append(new Element());
@@ -71,7 +71,7 @@ async function open() {
       commands: { run: async (id, args = {}) => { commands.push([id, plain(args)]); return plain(answers[id]?.(args) ?? null); } },
     },
   });
-  for (const [, src] of html.matchAll(/<script src="([^"]+)"/g)) vm.runInContext(read(src), context, { filename: src });
+  for (const src of scriptsOf("src/panels/panel.html")) vm.runInContext(read(src), context, { filename: src });
   await settle();
 }
 async function choose(id, value) { $(id).value = value; $(id).fire("change"); await settle(); }
@@ -220,5 +220,5 @@ test("a frame being changed keeps its copy of the profile until the sketch is ch
 });
 
 test("there's nothing left to save, import or export profiles with", () => {
-  assert.doesNotMatch(read("panel.html") + read("panel.js"), /[Yy]our own profiles|FrameProfile"|physcad\.files|\b(Import|Export|Share)/);
+  assert.doesNotMatch(read("src/panels/panel.html") + read("src/panels/panel.js"), /[Yy]our own profiles|FrameProfile"|physcad\.files|\b(Import|Export|Share)/);
 });

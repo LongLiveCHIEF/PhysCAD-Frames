@@ -27,7 +27,7 @@ const box = (id, more) => ({ id, type: "box", component: "c0", operation: "new",
 const group = (...bodies) => ({ id: "g", type: "joint", component: "c0", group: true, tag: "physcad-frames", name: "Table", members: { bodies, components: [] } });
 beforeEach(() => {
   commands = {}; tiles = []; ran = []; breaks = () => false; rollback = null; next = 1;
-  load("main.js", {
+  load("src/main.js", {
     setInterval: () => 1, clearInterval() {}, console: { warn: (text) => assert.fail(text) },
     physcad: {
       plugin: { id: "frames" }, tx: (text) => text,

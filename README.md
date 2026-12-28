@@ -161,7 +161,7 @@ things on, and so are the profile's four outer corners, the corners of the box a
 
 ## Dimensions
 
-Slot dimensions are nominal (the `SERIES` table in build.js). Makers differ slightly: check them
+Slot dimensions are nominal (the `SERIES` table in src/build.js). Makers differ slightly: check them
 against your supplier's drawing before relying on a fit. The V-slot opening is only a scaled guess for
 the 30 and 40 series; many "4040 V-slot" parts are really the 20 series with 2 columns and 2 rows.
 
@@ -194,21 +194,23 @@ install it the same way. If PhysCAD asks whether to replace the build with an ol
 ## Development
 
 - plugin.json: its name, id, permissions, panels and the "extrusion" feature.
-- build.js: the geometry. main.js: the commands, input checks and the format of a profile (`section`).
-- profiles.json: the standard tube and pipe sizes; main.js says how it's laid out. Tests: `node --test`.
-- sketch.js: reads a profile out of a sketch. tests/basic.physcad: a document whose sketches the tests use.
-- panel.html / panel.js: the panel. groups.html / groups.js: the Frame groups panel.
-- physcad-plugin.d.ts: the plugin API's types. main.js and panel.js point at it
-  (`/// <reference path="./physcad-plugin.d.ts" />`), and jsconfig.json tells the editor about them,
+- src/build.js: the geometry. src/main.js: the commands, input checks and the format of a profile (`section`).
+- src/profiles.json: the standard tube and pipe sizes; main.js says how it's laid out. Tests: `node --test`.
+- src/sketch.js: reads a profile out of a sketch. tests/basic.physcad: a document whose sketches the tests use.
+- src/panels/: panel.html / panel.js, the panel, and groups.html / groups.js, the Frame groups panel. A page names its scripts
+  relative to its own folder; everything else, such as `physcad.plugin.file()` and icons, is relative to plugin.json's.
+- src/icons/: the plugin's icon and the Frame groups button's.
+- physcad-plugin.d.ts: the plugin API's types. The scripts in src/ point at it
+  (such as `/// <reference path="../physcad-plugin.d.ts" />`), and jsconfig.json tells the editor about them,
   so VS Code (or another editor that reads jsconfig.json) offers `physcad.` and its docs as you type.
   Set "checkJs": true in jsconfig.json to have it mark type mistakes too.
 
 PhysCAD runs this folder while it's loaded in developer mode (Preferences, Plugins, Developer: load from folder…)
-and starts it again whenever a file here changes. To share it, zip the folder's files (plugin.json at the top)
+and starts it again whenever a file here changes. To share it, zip plugin.json and src/ (plugin.json at the top)
 and name the zip something.physcadplugin.
 
-Writing it in TypeScript: put the .ts files in src/, compile them to main.js and panel.js here
-(e.g. `tsc` with a tsconfig.json whose files include physcad-plugin.d.ts), and keep src/ out of the plugin
-with devIgnore (it already is).
+Writing it in TypeScript: put the .ts files in a folder of their own, such as ts/, compile them to the .js files in src/
+(e.g. `tsc` with a tsconfig.json whose files include physcad-plugin.d.ts), and add that folder to devIgnore.
+Don't add src/ there: the plugin runs from it.
 
 A newer PhysCAD may add to the API, but it doesn't update physcad-plugin.d.ts here: after updating PhysCAD, run `mise run update-types`.
