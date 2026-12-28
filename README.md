@@ -90,8 +90,9 @@ or leave that empty to have it numbered. Choosing a group you have already [list
 ## Changing extrusions
 
 Choose a group under *Frame group*, or click any extrusion in it, in the model or under Bodies: the panel lists all of the group's extrusions under *Geometry*,
-as they were when you made them, each with its own profile, length and orientation. Clicking one opens the panel if it isn't open yet (not with
-several selected, or a PhysCAD tool in use). An extrusion that's in no group is listed by itself.
+as they were when you made them, each with its own profile, length and orientation. An extrusion that's in no group is listed by itself.
+
+Selecting an extrusion doesn't open the panel. If it's closed, select one and press the **Frames** toolbar button, or double-click the extrusion in the timeline.
 
 - Click an item in the list, or an extrusion in the model, to show its settings.
 - *Change for* says what a change to the profile, its measurements or its length applies to: **All frames** or **Only this one**. It starts on
@@ -139,7 +140,7 @@ a panel that lists every group with its frames, each with its profile and length
   an existing group lists its frames, to change them or add to them.
 - Click a group's name to change it. **Select** selects its frames in the model, **Add selected** adds the selected ones that are in no
   group, **×** takes a frame out, and **Ungroup** takes the group away but keeps its frames.
-- Click a frame to select it in the model. That doesn't open the Frames panel, as clicking it in the model does.
+- Click a frame to select it in the model.
 - **Rename**, next to a frame, turns its name into a box to type in. Enter or leaving the box saves the name, Escape leaves it as it was.
 - A frame can be in one group only, and a group needs at least two frames.
 - If a frame of a group is deleted, PhysCAD marks the group as failed. **Repair** in the panel leaves the deleted one out.

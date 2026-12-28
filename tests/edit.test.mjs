@@ -3,7 +3,7 @@ import { beforeEach, test } from "node:test";
 import { load, plain } from "./load.mjs";
 
 // A stand-in for PhysCAD with a timeline: a sketch of two lines, a plate, and what the plugin adds.
-let commands, events, features, previews, steps, opened, workspace, broken, next;
+let commands, events, features, previews, steps, opened, broken, next;
 const change = (id, patch) => { features = features.map((f) => (f.id === id ? { ...f, ...plain(patch) } : f)); };
 const add = (f) => { const id = `f${next++}`; features.push({ ...plain(f), id }); return id; };
 const answers = {
@@ -24,7 +24,7 @@ const answers = {
   "timeline.delete": ({ id }) => { features = features.filter((f) => f.id !== id); },
 };
 beforeEach(async () => {
-  commands = {}; events = {}; previews = []; steps = []; opened = 0; workspace = "model"; broken = false; next = 1;
+  commands = {}; events = {}; previews = []; steps = []; opened = 0; broken = false; next = 1;
   features = [
     { id: "s", type: "sketch", entities: [{ id: "a", kind: "line", a: [0, 0], b: [300, 0] }, { id: "b", kind: "line", a: [300, 0], b: [300, 200] }] },
     { id: "plate", type: "box" },
@@ -45,7 +45,7 @@ beforeEach(async () => {
       document: { current: async () => ({ id: "d" }) },
       storage: { get: async () => null, set: async () => {} },
       events: { on: (name, fn) => { (events[name] ??= []).push(fn); } },
-      ui: { addToolbarButton() {}, openPanel: async () => { opened++; }, workspace: async () => workspace },
+      ui: { addToolbarButton() {}, openPanel: async () => { opened++; }, workspace: async () => "model" },
     },
   });
   await new Promise((done) => setTimeout(done));
@@ -55,7 +55,7 @@ const generate = (args) => run("aluminumExtrusionGenerator", args);
 const placedOn = async (id) => (await run("framePlacements", { ids: [id] })).frames[0].placed;
 const line = (id) => ({ type: "entity", sketch: "s", id }), top = { type: "face", body: "plate", face: "top" };
 const paramsOf = (id) => features.find((f) => f.id === id).params, joints = () => features.filter((f) => f.type === "joint");
-const select = async (...picks) => { for (const fn of events.selectionChanged) await fn({ picks }); };
+const select = async (...picks) => { for (const fn of events.selectionChanged ?? []) await fn({ picks }); };
 
 test("what an extrusion is placed on is kept with it", async () => {
   const { ids: [id] } = await generate({ picks: [line("a")], direction: "flat", turn: 90, matchLength: true });
@@ -202,40 +202,9 @@ test("a change that fails leaves it as it was", async () => {
   await assert.rejects(generate({ id, picks: [line("a"), line("b")] }), /one thing/);
 });
 
-test("selecting one extrusion opens the panel on it, once", async () => {
+test("selecting an extrusion doesn't open the panel", async () => {
   const { id } = await generate({});
   await select({ type: "face", body: id, face: "x" });
-  await select({ type: "edge", body: id, edge: "y" });
-  assert.equal(opened, 1);
-  assert.deepEqual([await run("frameToEdit"), await run("frameToEdit")], [{ id }, { id: null }]);
-  await select();
   await select({ type: "feature", id });
-  assert.equal(opened, 2);
-});
-
-test("selecting one from the Frame groups panel doesn't open the panel, but selecting another in the model does", async () => {
-  const { id } = await generate({}), { id: other } = await generate({});
-  await run("framesSelect", { frames: [id] });
-  await run("framesSelect", { frames: [id, other] });
-  await run("framesSelect", { frames: [other] });
-  assert.equal(opened, 0);
-  await select({ type: "face", body: id, face: "x" });
-  assert.equal(opened, 1);
-  assert.deepEqual(await run("frameToEdit"), { id });
-});
-
-test("nothing opens for other bodies, several at once, a tool in use, or outside the model", async () => {
-  const { id } = await generate({}), face = { type: "face", body: id, face: "x" };
-  await select(top);
-  await select(face, top);
-  events.toolChanged.forEach((fn) => fn({ tool: "extrude" }));
-  await select(face);
-  events.toolChanged.forEach((fn) => fn({ tool: null }));
-  await select();
-  workspace = "cam";
-  await select(face);
-  events.panelOpened.forEach((fn) => fn({ panel: "panel" }));
-  workspace = "model";
-  await select(); await select(face);
   assert.equal(opened, 0);
 });

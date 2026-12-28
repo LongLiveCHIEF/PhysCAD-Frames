@@ -1139,41 +1139,6 @@ physcad.commands.register({
 physcad.commands.register({ id: "openGroups", title: "Frame Groups Panel", description: "Open the Frame groups panel.", run: () => physcad.ui.openPanel("groups") });
 physcad.ui.addToolbarButton({ command: "openGroups", tip: physcad.tx("Frame groups: group frames and see what each group holds"), icon: "src/icons/groups.svg" });
 
-// ---- Selecting one extrusion opens the panel to change it. With the panel open already, that sees to it itself.
-let selected = null, toEdit = null;
-physcad.events.on("selectionChanged", async ({ picks = [] }) => {
-  const [p] = picks, id = picks.length !== 1 ? null : p.type === "feature" ? p.id : p.body ? featureOf(p.body) : null;
-  if (id === selected) return; // another face of the same one: the panel may have been closed on purpose
-  selected = id;
-  if (!id || panelOpen || tool) return;
-  try {
-    if (await physcad.ui.workspace() !== "model") return;
-    if (!(await physcad.features.list()).some((f) => f.id === id && !f.params.draft)) return;
-    if (id !== selected || panelOpen || tool) return;
-    toEdit = id;
-    await physcad.ui.openPanel("panel");
-  } catch { /* no document is open any more */ }
-});
-physcad.commands.register({
-  id: "framesSelect",
-  title: "Select Frames",
-  description: "Used by the Frame groups panel: select these extrusions in the model, without opening the Frames panel.",
-  params: { type: "object", properties: { frames: { type: "array", items: { type: "string" }, description: "Their feature ids" } }, required: ["frames"], additionalProperties: false },
-  run: async ({ frames }) => {
-    const before = selected;
-    selected = frames.length === 1 ? frames[0] : null; // so the selection isn't news to the above
-    try { await physcad.commands.run("selection.set", { items: frames.map((body) => ({ type: "body", body })) }); }
-    catch (e) { selected = before; throw e; }
-    return { frames };
-  },
-});
-physcad.commands.register({
-  id: "frameToEdit",
-  title: "Frame To Edit",
-  description: "Used by the panel as it opens: the extrusion it was opened for, or null.",
-  run: () => { const id = toEdit; toEdit = null; return { id }; },
-});
-
 // A command for the toolbar button: opens the panel.
 physcad.commands.register({ id: "open", title: "Frames", description: "Open the Frames panel.", run: () => physcad.ui.openPanel("panel") });
 physcad.ui.addToolbarButton({ command: "open", tip: physcad.tx("Frames: generate frame assemblies from extruded profiles") });

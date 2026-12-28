@@ -66,7 +66,7 @@ async function open() {
       units: () => "mm", panel: {}, events: { on: (name, fn) => { (events[name] ??= []).push(fn); } },
       storage: { get: async (k) => stored[k], set: async (k, v) => { stored[k] = plain(v); } },
       ui: { toast: async (text) => { toasts.push(text); }, workspace: async () => "model" },
-      model: { selection: async () => ({ selection: [] }) }, document: { current: async () => ({ id: "d1" }) },
+      model: { selection: async () => ({ selection: plain(ask.selected ?? []) }) }, document: { current: async () => ({ id: "d1" }) },
       features: { list: async () => plain(ask.features?.() ?? []), endPreview: async () => {} },
       commands: { run: async (id, args = {}) => { commands.push([id, plain(args)]); return plain(answers[id]?.(args) ?? null); } },
     },
@@ -201,9 +201,10 @@ test("a new frame is made from the sketch as it is then", async () => {
 test("a frame being changed keeps its copy of the profile until the sketch is chosen again", async () => {
   const section = { format: 1, id: `sketch:${triangle.id}`, name: "Triangle", group: [], loops: [[{ circle: [0, 0, 3] }]], material: "oak" };
   ask = {
-    frameToEdit: () => ({ id: "f50" }),
+    selected: [{ type: "face", body: "f50", face: "x" }],
     framePlacements: () => ({ frames: [{ id: "f50", name: "Frame", params: { section, length: 100, along: "start", reference: [0, 0] }, placed: { picks: [{ type: "plane", plane: "XY" }], direction: "out", turn: 0 } }] }),
     framesPreview: () => ({ shown: {}, unseen: 0 }), framesUpdate: () => ({ ids: [] }),
+    features: () => [{ id: "f50", name: "Frame", params: { section } }],
   };
   await open();
   assert.equal($("group0").value, PROFILE);
@@ -220,7 +221,7 @@ test("a frame being changed keeps its copy of the profile until the sketch is ch
 });
 
 const one = (name = "Frame 1", params = { profile: "t", series: "20", columns: 1, rows: 1, bore: 4.2, length: 100, along: "start", reference: [0, 0] }) => ({
-  frameToEdit: () => ({ id: "f50" }),
+  selected: [{ type: "face", body: "f50", face: "x" }],
   framePlacements: () => ({ frames: [{ id: "f50", name, params, placed: { picks: [{ type: "plane", plane: "XY" }], direction: "out", turn: 0 } }] }),
   framesPreview: () => ({ shown: {}, unseen: 0 }), framesUpdate: () => ({ ids: [] }),
   features: () => [{ id: "f50", name, params }],
@@ -239,6 +240,18 @@ test("one frame can be renamed, without Update", async () => {
   assert.equal($("name").value, "Left leg");
   assert.equal($("editing").firstElementChild.textContent, "Editing Left leg");
   assert.ok($("make").disabled);
+});
+
+test("the panel opens on the frame that is selected, but not on one of several or on another body", async () => {
+  const face = (body) => ({ type: "face", body, face: "x" });
+  ask = one();
+  await open();
+  assert.equal($("make").textContent, "Update");
+  for (const selected of [[], [face("f50"), face("f51")], [face("plate")]]) {
+    ask = { ...one(), selected };
+    await open();
+    assert.equal($("make").textContent, "Create");
+  }
 });
 
 test("an empty name, or the one it has, changes nothing", async () => {

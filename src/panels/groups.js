@@ -27,7 +27,7 @@ function button(text, title, act, disabled = false) {
   b.addEventListener("click", () => change(act));
   return b;
 }
-const select = (frames) => run("framesSelect", { frames: frames.map((f) => f.id) });
+const select = (frames) => run("selection.set", { items: frames.map((f) => ({ type: "body", body: f.id })) });
 function frameRow(f, group) {
   const row = element("li", "", { className: selected.includes(f.id) ? "picked" : "" });
   const name = button("", `Select ${f.name} in the model`, () => select([f]));

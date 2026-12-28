@@ -29,7 +29,7 @@ const frame = (id) => ({ id, name: names[id], profile: "T-slot" });
 const answers = {
   frameGroups: () => ({ groups: [{ id: "g1", name: "Legs", frames: [frame("a"), frame("b")], others: 0, missing: 0 }], single: [frame("c")] }),
   "feature.rename": ({ id, name }) => { if (refuse) throw new Error(refuse); names[id] = name; },
-  framesSelect: () => {},
+  "selection.set": () => {},
 };
 beforeEach(async () => {
   const elements = {};
@@ -66,7 +66,7 @@ test("a frame is renamed in its row, in a group or not", async () => {
   await settle();
   assert.deepEqual(ran("feature.rename"), [{ id: "b", name: "Brace" }, { id: "c", name: "Post" }]); // each once
   assert.deepEqual([...rows(), ...alone()].map(nameIn), ["Frame 1", "Brace", "Post"]);
-  assert.deepEqual(ran("framesSelect"), []);
+  assert.deepEqual(ran("selection.set"), []);
 });
 
 test("Escape, an empty name or the same one changes nothing", async () => {
@@ -114,8 +114,8 @@ test("picking something in the model runs no command, which would close a menu t
   assert.deepEqual(rows().map(nameIn), ["Frame 1", "Brace"]);
 });
 
-test("clicking a frame selects it by the command that doesn't open the Frames panel", async () => {
+test("clicking a frame selects it in the model", async () => {
   rows()[0].children[0].fire("click");
   await settle();
-  assert.deepEqual(ran("framesSelect"), [{ frames: ["a"] }]);
+  assert.deepEqual(ran("selection.set"), [{ items: [{ type: "body", body: "a" }] }]);
 });

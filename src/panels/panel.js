@@ -1194,14 +1194,15 @@ $("openSketch").addEventListener("click", () => physcad.commands.run("sketch.edi
   for (const f of ["direction", "turn"]) starts.other[f] = (await physcad.storage.get(f)) ?? starts.other[f];
   activate();
   picks = (await physcad.model.selection()).selection ?? [];
-  // Opened for an extrusion: from its timeline tile, or because it was selected.
+  // Opened for an extrusion: from its timeline tile, or with it selected. Selecting one doesn't open the panel: that would also
+  // happen on a right-click, and what the panel runs as it opens closes PhysCAD's menu.
   // Or for a group, from its tile.
   const tile = physcad.panel.group, group = tile && (await readGroups()).find((g) => g.id === tile.data?.group && g.frames.length);
   if (group) {
     await follow();
     await (adding = adding.then(() => load(group)));
   }
-  const id = !group && (physcad.panel.feature?.id ?? (await physcad.commands.run("frameToEdit", {}))?.id);
+  const id = !group && (physcad.panel.feature?.id ?? (picks.length === 1 ? await frameOf(picks[0]) : null));
   if (id) {
     await follow();
     await (adding = adding.then(() => editFrame(id)));
