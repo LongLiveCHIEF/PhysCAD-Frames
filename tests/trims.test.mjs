@@ -38,7 +38,7 @@ beforeEach(async () => {
       model: { document: async () => ({ bodies: [], components: [], timeline: features }) },
       features: {
         add: async (kind, params) => { const id = `f${next++}`; features.push(plain({ id, name: `Frame ${id}`, type: "plugin", params })); return id; },
-        update: async (id, params, opts) => { if (opts?.preview) previews.push(plain({ id, params })); else find(id).params = plain(params); return id; },
+        update: async (id, params, opts) => { if (opts?.preview) previews.push(plain({ id, params })); else Object.assign(find(id), { params: plain(params), out: JSON.stringify(params) }); return id; },
         get: async (id) => ({ ...find(id), error: fails(find(id).params) ? "no" : null }),
         endPreview: async () => true, list: async () => features.filter((f) => f.type === "plugin"),
       },
@@ -288,4 +288,41 @@ test("where a target would trim several frames, and which it can't", async () =>
   const [a, b] = [await bar(), await bar({ picks: [{ type: "plane", plane: "YZ" }] })];
   const { fits, misses, text } = await run("frameTrimAt", { ids: [a, b], target: face("low") });
   assert.deepEqual([fits, misses, text], [[a], [{ id: b, why: "it runs along that" }], "Face \u00b7 Block"]);
+});
+
+/** Undo as PhysCAD's: each of `steps` is what the features were before it. */
+let undone;
+const undoes = (steps) => {
+  undone = 0;
+  const redos = [];
+  answers["edit.undo"] = () => { undone++; if (steps.length) { redos.push(features); features = steps.pop(); } return { canUndo: steps.length > 0 }; };
+  answers["edit.redo"] = () => { if (redos.length) { steps.push(features); features = redos.pop(); } return {}; };
+};
+test("trims of several frames are shown by really making them, and undone again", async () => {
+  const ids = [await bar(), await bar()], was = plain(features), items = ids.map((id) => ({ id, cuts: [{ target: face("low") }] }));
+  await run("framesTrim", { items, trial: true });
+  assert.deepEqual(ids.map((id) => span(paramsOf(id))), [[80, 200], [80, 200]]);
+  assert.deepEqual((await run("frameTrims", { ids })).frames.map((f) => f.cuts), [[], []]); // they aren't kept
+  undoes([[], was, plain(features)]); // something was picked since
+  await run("framesTrimBack", {});
+  await run("framesTrimBack", {}); // nothing more is undone
+  assert.deepEqual([features, undone], [was, 2]);
+});
+
+test("tried trims that can't be undone are taken off, and the trims from before stay", async () => {
+  const ids = [await bar(), await bar()];
+  await trim(ids[0], edge("across"));
+  const was = plain(features);
+  await run("framesTrim", { items: ids.map((id) => ({ id, cuts: [{ target: face("low") }] })), trial: true });
+  undoes([]);
+  await run("framesTrimBack", {});
+  const settings = (all) => all.map((f) => f.params);
+  assert.deepEqual(settings(features), settings(was));
+});
+
+test("trimming while trims are tried keeps nothing of the trial", async () => {
+  const ids = [await bar(), await bar()], items = ids.map((id) => ({ id, cuts: [{ target: face("low") }] }));
+  await run("framesTrim", { items, trial: true });
+  await run("framesTrim", { items });
+  for (const id of ids) assert.deepEqual([paramsOf(id).tried, paramsOf(id).cuts.length, span(paramsOf(id))], [undefined, 1, [80, 200]]);
 });

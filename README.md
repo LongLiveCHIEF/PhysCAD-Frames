@@ -203,7 +203,8 @@ group trims all groups after it.
 ### Face
 
 1. **Frames to trim**: click one or more frames.
-2. **Face to trim to**: click a flat face, also of another frame, a straight edge or a plane. It's one at a time: the next one takes its place.
+2. **Face to trim to**: click a flat face, a straight edge or a plane. It's one at a time: the next one takes its place. For a face or edge of another frame, click
+   this field first; anything that isn't a frame goes here by itself. Where a sketch covers a face, clicking the sketch's area picks the face it's drawn on.
 
 | Trim to | The frame is cut | What stays |
 | --- | --- | --- |
@@ -218,7 +219,7 @@ group trims all groups after it.
 ### Both
 
 - The trims that the listed frames already have show at the bottom, to flip or take off. Then press **Trim**.
-- The model previews one frame at a time, as PhysCAD can't preview more. Click another in the list to see that one.
+- The model shows all listed frames as they will be. Nothing is kept until you press **Trim**: closing the panel puts them back.
 - A frame can't be trimmed to curved faces or edges, to itself, or to something that runs along it.
 - Trims follow what they were made to whenever you change frames with this plugin. After moving things with PhysCAD's own tools, press **Refresh**. If what a frame
   was trimmed to is deleted, the trim stays where it was.

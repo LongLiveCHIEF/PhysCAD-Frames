@@ -578,7 +578,10 @@ async function place(params, args) {
 // ---- Changing an extrusion: its profile, and what it's placed on. One placed on a body is held there by its joint,
 // any other has its place in its own settings (poses).
 // Each frame group shows as one tile in the timeline: see tidyTile, further down.
-const readDocument = async () => JSON.parse((await physcad.commands.run("document.getJson", {})).json);
+const readDocument = async () => {
+  const doc = JSON.parse((await physcad.commands.run("document.getJson", {})).json);
+  return { ...doc, features: doc.features.map((f) => (isTried(f) ? { ...f, params: untried(f.params) } : f)) };
+};
 const featureOf = (body) => body.split(/[:.]/)[0];
 const jointOf = (features, id) => features.find((f) => f.type === "joint" && !f.group && f.alone === "a" && f.a?.body === id);
 
@@ -871,6 +874,67 @@ async function newCuts({ id, cuts = [] }, features, preview) {
   }
   return withCuts(params, made);
 }
+// Trims of several frames can't be previewed, as PhysCAD does that for one feature at a time. So they are tried: really made, as one step that
+// is undone again. `tried` in a frame's settings has the cuts to go back to (null: none), so it can be put right in any case. Undoing is a command
+// of its own because a change made after an undo in one command joins the person's last step.
+const isTried = (f) => f.params?.tried !== undefined;
+const untried = ({ tried, ...params }) => withCuts(params, tried);
+const triedFrames = async () => (await physcad.features.list()).filter(isTried);
+/** The document but for trims that are being tried, and what PhysCAD keeps with a frame of how it was built. */
+const settled = (whole) => {
+  const { features, components } = JSON.parse(JSON.parse(whole).json);
+  return JSON.stringify([features.map((f) => {
+    if (!f.params) return f;
+    const { cuts, ...own } = isTried(f) ? untried(f.params) : f.params;
+    const { version, hash, out, params, ...rest } = f;
+    return [rest, own, cuts?.length ? cuts : null];
+  }), components]);
+};
+async function endTrial() {
+  if (!(await triedFrames()).length) return;
+  await physcad.features.endPreview();
+  // As in endDraft: past the things picked since, but not past a change to the model, and not with a tool in use.
+  if (!tool) {
+    const before = await wholeDocument();
+    let steps = 0;
+    while (steps < 200) {
+      const { canUndo } = await physcad.commands.run("edit.undo", {}).catch(() => ({ canUndo: false }));
+      steps++;
+      const now = await wholeDocument();
+      if (!(await triedFrames()).length && settled(now) === settled(before)) return;
+      if (!canUndo || now !== before) break;
+    }
+    while (steps--) await physcad.commands.run("edit.redo", {}).catch(() => {});
+  }
+  for (const { id, params } of await triedFrames()) await physcad.features.update(id, untried(params));
+}
+// Taken back when the panel closes. If another document is in front, or the plugin was stopped or the file saved meanwhile, once it can be.
+let trimOpen = false, takingBack = null;
+const trying = new Set(); // the documents that may have trims being tried
+async function takeBack() {
+  if (trimOpen || !trying.size) { clearInterval(takingBack); takingBack = null; return; }
+  takingBack ??= setInterval(takeBack, 1000);
+  try {
+    const { id: doc } = await physcad.document.current();
+    if (trying.has(doc)) await physcad.commands.run("framesTrimBack", {}, { docId: doc });
+  } catch { /* no document is open, or another came in front: tried again */ }
+}
+physcad.commands.register({
+  id: "framesTrimBack",
+  title: "Take Tried Trims Back",
+  description: "Used by the panel: take back what framesTrim showed with trial.",
+  run: () => inTurn(async () => {
+    const { id: doc } = await physcad.document.current();
+    await endTrial();
+    trying.delete(doc);
+    return true;
+  }),
+});
+const mayBeTried = async () => { trying.add((await physcad.document.current()).id); await takeBack(); };
+physcad.events.on("panelOpened", ({ panel }) => { if (panel === "trim") trimOpen = true; });
+physcad.events.on("panelClosed", ({ panel }) => { if (panel === "trim") { trimOpen = false; takeBack(); } });
+physcad.events.on("documentOpened", () => { if (!trimOpen) mayBeTried().catch(() => {}); });
+
 const CUTS = {
   type: "array",
   items: {
@@ -893,25 +957,27 @@ physcad.commands.register({
     properties: {
       items: { type: "array", items: { type: "object", properties: { id: { type: "string", description: "The frame's feature id" }, cuts: CUTS }, required: ["id", "cuts"] } },
       preview: { type: "boolean", description: "Used by the panel: only show the first item, without keeping it" },
+      trial: { type: "boolean", description: "Used by the panel: show all items, until framesTrimBack" },
     },
     required: ["items"],
     additionalProperties: false,
   },
-  run: async ({ items, preview }) => {
+  run: ({ items, preview, trial }) => inTurn(async () => {
     const { features } = await readDocument();
     if (preview) {
       await physcad.features.update(items[0].id, await newCuts(items[0], features, true), { preview: true });
       return { ids: [items[0].id] };
     }
     await physcad.features.endPreview();
+    if (trial) trying.add((await physcad.document.current()).id); // before it's made, in case that fails halfway
     const next = [];
-    for (const item of items) next.push(await newCuts(item, features)); // all from how they are now, and nothing is changed if one is wrong
+    for (const item of items) next.push(await newCuts(item, features, trial)); // all from how they are now, and nothing is changed if one is wrong
     const back = [];
     try {
       for (const [i, { id }] of items.entries()) {
         const old = features.find((f) => f.id === id).params;
         back.push(() => physcad.features.update(id, old));
-        await physcad.features.update(id, next[i]);
+        await physcad.features.update(id, trial ? { ...next[i], tried: old.cuts ?? null } : next[i]);
         const { error } = await physcad.features.get(id);
         if (error) throw new Error(error);
       }
@@ -919,9 +985,9 @@ physcad.commands.register({
       for (const undo of back.reverse()) await undo().catch(() => {});
       throw e;
     }
-    await refreshCuts(); // others may be trimmed to these
+    if (!trial) await refreshCuts(); // others may be trimmed to these
     return { ids: items.map((item) => item.id) };
-  },
+  }),
 });
 physcad.commands.register({
   id: "frameTrims",
@@ -1341,7 +1407,8 @@ physcad.events.on("panelClosed", ({ panel }) => {
   tidy();
   physcad.commands.run("pickLines", { on: false }).catch(() => {});
 });
-// The plugin was stopped, or loaded again, with a draft showing.
+// The plugin was stopped, or loaded again, with a draft showing, or trims being tried.
+mayBeTried().catch(() => {});
 (async () => {
   drafted.add((await physcad.document.current()).id);
   tidy();

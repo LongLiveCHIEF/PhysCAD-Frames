@@ -12,10 +12,18 @@ class Element {
   setAttribute(name, value) { this[name] = value; }
 }
 let $, ran, toasts, events, ended, doc, selection, misses, stored, closed;
+// As in tests/basic.physcad: "Triangle" is drawn on the top face of Body 1, f25.
+const sketches = [
+  { id: "f1", type: "sketch", plane: { type: "origin", plane: "XY" } },
+  { id: "f26", type: "sketch", plane: { type: "face", face: { body: "f25", face: "f25:end", hint: { at: [30.25, -29.75, 8] } }, upright: true } },
+  { id: "f30", type: "sketch", plane: { type: "face", face: { body: "a", face: "a:end" } } },
+  { id: "f31", type: "sketch", plane: { type: "origin", plane: "XY", offset: 5 } },
+];
 const settle = async () => { for (let i = 0; i < 40; i++) await new Promise(setImmediate); };
 const answers = {
   frameTrims: ({ ids }) => ({ frames: ids.map((id) => ({ id, name: `Frame ${id}`, cuts: id === "c" ? [{ target: { type: "plane", plane: "XY" }, seen: {}, text: "XY plane", state: "ok" }] : [] })) }),
   frameTrimAt: ({ ids, target, by }) => ({ ...(by ? {} : { target, seen: { at: [0, 0, 0] }, text: target.face ?? target.plane }), fits: ids.filter((id) => !misses.includes(id)), misses: ids.filter((id) => misses.includes(id)).map((id) => ({ id, why: "it runs along that" })) }),
+  framesTrimBack: () => true, "selection.set": ({ items }) => { selection = items; events.selectionChanged({ picks: items }); return { selection }; },
   framesTrim: ({ items }) => ({ ids: items.map((i) => i.id) }),
   sketchFrame: () => ({ origin: [0, 0, 5], normal: [0, 0, 1] }),
   frameTrimsRefresh: () => ({ ids: ["a"] }),
@@ -30,20 +38,20 @@ async function open() {
       ui: { toast: async (text) => { toasts.push(text); } }, events: { on: (name, fn) => { events[name] = fn; } },
       features: { list: async () => ["a", "b", "c", "d"].map((id) => ({ id, params: {} })), endPreview: async () => { ended++; } },
       storage: { get: async () => stored, set: async (_, value) => { stored = value; } }, panel: { close: async () => { closed = true; } },
-      document: { current: async () => ({ id: doc }) }, model: { selection: async () => ({ selection }) },
+      document: { current: async () => ({ id: doc }) }, model: { selection: async () => ({ selection }), document: async () => ({ timeline: sketches }) },
       commands: { run: async (id, args) => { ran.push([id, plain(args)]); return plain(answers[id](plain(args))); } },
     },
   });
   await settle();
 }
 beforeEach(async () => { doc = "d1"; selection = []; misses = []; stored = null; closed = false; await open(); });
-const click = async (...picks) => { events.selectionChanged({ picks }); await settle(); };
+const click = async (...picks) => { selection = picks; events.selectionChanged({ picks }); await settle(); };
 const body = (id) => ({ type: "face", body: id, face: `${id}:side` }), top = { type: "face", body: "box", face: "box:+z" };
 const rows = (id) => $(id).children, textOf = (row) => row.children[0].textContent, notes = (row) => row.children[0].children.slice(1).map((s) => s.textContent);
 /** The groups as they're listed: what a closed one says, or the frames of an open one. */
 const listed = () => rows("groups").map((g) => (g.children[1] ? g.children[1].children[1].children.map(textOf) : textOf(g.children[0]).slice(2)));
 const cutText = (c) => (c.by ? c.by.join("+") : `${c.target.face ?? c.target.plane}${c.flip ? " flipped" : ""}${c.bounds ? " bounds" : ""}`);
-const trims = (preview) => ran.filter(([id, args]) => id === "framesTrim" && !!args.preview === preview).map(([, { items }]) => Object.fromEntries(items.map((i) => [i.id, i.cuts.map(cutText)])));
+const trims = (preview) => ran.filter(([id, args]) => id === "framesTrim" && !!(args.preview || args.trial) === preview).map(([, { items }]) => Object.fromEntries(items.map((i) => [i.id, i.cuts.map(cutText)])));
 const press = async (row, text) => { row.children.find((b) => b.textContent === text).fire("click"); await settle(); };
 const tap = async (id) => { $(id).fire("click"); await settle(); };
 const type = async (mode) => { $("mode").value = mode; $("mode").fire("change"); await settle(); };
@@ -139,9 +147,6 @@ test("the trims that listed frames have can be changed, taken off and put in pla
   await tap("partsField");
   await press(rows("face")[0], "\u00d7");
   await tap("partsField");
-  await click(body("c"), body("c"));
-  assert.deepEqual([$("made").hidden, rows("saved").map(textOf), $("trim").disabled], [true, [], true]); // still selected, so nothing new
-  await click();
   await click(body("c"));
   assert.deepEqual([$("made").hidden, rows("saved").map(textOf), $("trim").disabled], [false, ["Frame c: to XY plane"], true]);
   await press(rows("saved")[0], "\u21c5");
@@ -197,4 +202,69 @@ test("it opens with the type used last and the frames that are selected, and ano
   assert.equal(rows("parts").length, 0);
   await tap("cancel");
   assert.equal(closed, true);
+});
+
+test("with frames picked, a face that isn't a frame's is what to trim to, whichever field is active", async () => {
+  await type("face");
+  await click(body("a"));
+  await click(top);
+  assert.deepEqual([rows("parts").map(textOf), rows("face").map(textOf), $("trim").disabled, toasts], [["Frame a"], ["box:+z"], false, []]);
+});
+
+test("the same face can be clicked again once the other field is active", async () => {
+  await type("face");
+  await click(body("a"));
+  await click(body("b")); // meant to be trimmed to, but the frames were being picked
+  await press(rows("parts")[1], "\u00d7");
+  await tap("faceField");
+  assert.deepEqual(selection, []); // or PhysCAD wouldn't say it's clicked
+  await click(body("b"));
+  assert.deepEqual([rows("parts").map(textOf), rows("face").map(textOf)], [["Frame a"], ["b:side"]]);
+});
+
+test("the preview has all frames, and is taken back before anything else is done", async () => {
+  await type("face");
+  await click(body("a"), body("b"), body("d"));
+  await click({ type: "edge", body: "box", edge: "e" });
+  const shown = ran.filter(([id]) => id.startsWith("framesTrim")).slice(-1)[0];
+  assert.deepEqual([shown[0], shown[1].trial, shown[1].items.map((i) => i.id)], ["framesTrim", true, ["a", "b", "d"]]);
+  const from = ran.length;
+  await tap("trim");
+  const after = ran.slice(from).filter(([id]) => id.startsWith("framesTrim")).map(([id, args]) => [id, !!args.trial]);
+  assert.deepEqual(after.slice(0, 2), [["framesTrimBack", false], ["framesTrim", false]]);
+});
+
+test("what's selected again when a preview is taken back isn't picked", async () => {
+  await type("face");
+  await click(body("a"), body("b"));
+  await tap("faceField");
+  await click(top);
+  const back = answers.framesTrimBack;
+  answers.framesTrimBack = () => { selection = [body("c")]; events.selectionChanged({ picks: selection }); return true; };
+  try { await tap("opposite"); } finally { answers.framesTrimBack = back; }
+  assert.deepEqual([rows("parts").map(textOf), rows("face").map(textOf)], [["Frame a", "Frame b"], ["box:+z"]]);
+});
+
+test("a face under a sketch: a click on it picks the sketch's area, and trims to the face", async () => {
+  for (const field of ["partsField", "faceField"]) {
+    selection = [];
+    await open();
+    await type("face");
+    await click(body("a"));
+    await click(body("b"));
+    await tap(field);
+    await click({ type: "region", sketch: "f26", region: "face" });
+    assert.deepEqual([rows("face").map(textOf), $("trim").disabled, $("trim").textContent, toasts], [["f25:end"], false, "Trim 2 frames", []]);
+    assert.deepEqual(trims(true).at(-1), { a: ["f25:end"], b: ["f25:end"] });
+  }
+});
+
+test("a sketch's area stands for what it's drawn on: a plane, or a frame", async () => {
+  await type("face");
+  await click({ type: "region", sketch: "f30", region: "face" });
+  assert.deepEqual(rows("parts").map(textOf), ["Frame a"]);
+  await click({ type: "region", sketch: "f1", region: "e1+e2" });
+  assert.deepEqual(rows("face").map(textOf), ["XY"]);
+  await click({ type: "region", sketch: "f31", region: "e1+e2" }); // beside its plane: nothing to trim to
+  assert.match(toasts[0], /flat face/);
 });
