@@ -17,6 +17,7 @@ runs:
           src/build.js
           src/sketch.js
           src/profiles.json
+          src/extrusions.json
           src/panels/panel.html
           src/panels/panel.js
           src/panels/groups.html

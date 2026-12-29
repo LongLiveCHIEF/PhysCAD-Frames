@@ -3,8 +3,8 @@
 // build.js is loaded before this, so a sketch gets exactly the outline a body would, and sketch.js, which reads a profile out of one.
 /// <reference path="../../physcad-plugin.d.ts" />
 const $ = (id) => /** @type {any} */ (document.getElementById(id));
-const FIELDS = ["profile", "series", "columns", "rows", "length", "bore", "along"];
-const DEFAULT_BORE = { 20: 4.2, 30: 6.8, 40: 6.8 };
+const FIELDS = ["length", "bore", "along"];
+const DEFAULT_BORE = { 10: 2.5, 15: 2.55, 20: 4.2, 25: 5, 30: 6.8, 40: 6.8, 45: 10, "10in": 5.207, "15in": 6.655 }; // as in main.js
 const make = $("make");
 let editing = null; // what is being changed: { group, name, frames, called (id -> name) }, a frame group or (group: null) one extrusion; null: making new ones
 let making = false; // a new one is being set up: clicking an extrusion places it there, instead of changing that extrusion
@@ -27,12 +27,14 @@ const show = (params) => { for (const f of FIELDS) if (params?.[f] != null) $(f)
 const EXTRUSION = "Aluminum extrusion", FROM_SKETCH = "+Provide from sketch";
 const LEVELS = [0, 1, 2].map((i) => $(`group${i}`));
 let sections = []; // every profile that can be picked, as { id, name, group }
-let section = null; // the one in use, whole; null: an extrusion
+let section = null; // the one in use, whole
+let bar = null; // or, for an extrusion that isn't one of 80/20's, its { profile, series, columns, rows or cBeam }
 let loading = Promise.resolve();
 const unlisted = new Map(); // id -> those in use that this computer's lists don't have
-const chosen = () => !!section || LEVELS[0].value === EXTRUSION;
+const chosen = () => !!section || !!bar;
 const isDrawn = (s) => !!s?.id.startsWith("sketch:"); // whether a section is one read out of a sketch
-const groupOf = (s) => (!s ? [EXTRUSION] : isDrawn(s) ? [FROM_SKETCH] : s.group);
+const isCatalog = (s) => !!s?.id.startsWith("8020:"); // one of 80/20's extrusions
+const groupOf = (s) => (!s || isCatalog(s) ? [EXTRUSION] : isDrawn(s) ? [FROM_SKETCH] : s.group);
 
 /** Fills a list. Until something in it is chosen it asks for that, unless `only` and there's a single thing to choose. */
 function fill(select, values, value, prompt, only = true) {
@@ -56,6 +58,151 @@ function showSections(group = LEVELS.map((s) => s.value), id = $("section").valu
   });
   fill($("section"), within.map((s) => [s.id, s.name]), id, "Choose a section");
   showSketches();
+  showPicker();
+}
+
+// ---- An extrusion's options. T-slot ones are those of 80/20's catalog, so only what is really made can be chosen: a choice that
+// doesn't go with the others takes the profile nearest to them that has it. V-slot ones and MakerBeam have a size, and are built from
+// their cells. An extrusion made before, or by a command, may be neither: it can stay as it is.
+let catalog = []; // 80/20's, as extrusionProfiles gives them
+const AS_MADE = "as made";
+const cells = (profile, series, columns, rows) => ({ profile, series, columns, ...(rows ? { rows } : { cBeam: true }) });
+const OWN_SIZES = {
+  t: { "10x10": cells("t", "10", 1, 1), "15x15": cells("t", "15", 1, 1) },
+  v: { "20x20": cells("v", "20", 1, 1), "20x40": cells("v", "20", 1, 2), "20x60": cells("v", "20", 1, 3), "20x80": cells("v", "20", 1, 4), "40x40": cells("v", "20", 2, 2), "C-beam": cells("v", "20", 4) },
+};
+const SIZE_NAMES = { "10x10": "10x10 mm (MakerBeam)", "15x15": "15x15 mm (MakerBeam XL)", "C-beam": "40x80 mm C-beam" };
+const DEFAULT_ALLOY = { t: "6005A-T61", v: "6063-T5" };
+const TRAITS = ["weight", "surface", "open", "bend"];
+const traitOf = (p, key) => (key === "bend" ? p.corner ?? "square" : p[key] ?? "");
+const isFrp = (p) => p.id.startsWith("8020:1515FRP");
+let choice = { slot: "t", category: "Metric", size: "20x20", weight: "standard", surface: "grooved", open: "4", bend: "square" };
+let look = { alloy: DEFAULT_ALLOY.t, finish: "anodized", color: "silver" }; // without them: one made before there were any
+const lastSize = { v: "20x20", Fractional: "1x1", Metric: "20x20" }; // the size chosen last for each
+let colorCode = "#2f6fde";
+const sizeList = () => (choice.slot === "v" ? "v" : choice.category);
+const ownSize = () => (choice.slot === "v" || choice.category === "Metric" ? OWN_SIZES[choice.slot][choice.size] : undefined);
+const sameBar = (a, b) => ["profile", "columns", "rows"].every((f) => a[f] === b[f]) && String(a.series) === String(b.series) && !!a.cBeam === !!b.cBeam;
+
+/** 80/20's profile of the size chosen that has this trait, and is most like what is chosen otherwise. */
+function nearestProfile(key, value = choice[key], from = choice) {
+  const all = catalog.filter((p) => p.category === from.category && p.size === from.size && !isFrp(p)), with_ = TRAITS.includes(key) ? all.filter((p) => traitOf(p, key) === value) : all;
+  const like = (p) => TRAITS.reduce((sum, t, i) => sum + (traitOf(p, t) === from[t] ? [4, 2, 16, 8][i] : 0), 0);
+  return with_.reduce((best, p) => (!best || like(p) > like(best) ? p : best), null);
+}
+/** What is chosen, for the profile in use. */
+function choiceNow() {
+  const listed = section && catalog.find((p) => p.id === section.id), slot = bar?.profile ?? "t";
+  if (listed) return { slot, category: listed.category, size: listed.size, ...Object.fromEntries(TRAITS.map((t) => [t, traitOf(listed, t) || choice[t]])) };
+  const [size] = Object.entries(OWN_SIZES[slot]).find(([, own]) => bar && sameBar(own, bar)) ?? [AS_MADE];
+  return { ...choice, slot, category: String(bar?.series).endsWith("in") ? "Fractional" : "Metric", size };
+}
+const inches = () => choice.category === "Fractional" && choice.slot === "t";
+const sizeText = (size) => SIZE_NAMES[size] ?? (size.includes(" ") ? size.replace(" ", " mm, ") : `${size} ${inches() ? "in" : "mm"}`);
+function barSize() {
+  const { s, W, H } = cellsOf(bar);
+  return [W, H].map((v) => Math.round(v / (s.inches ? 25.4 : 1) * 100) / 100).join("x");
+}
+function madeText() {
+  if (section) return `${section.part?.number ?? section.name} (as in this frame)`;
+  return `${barSize()} ${choice.category === "Fractional" ? "in" : "mm"}${bar.cBeam ? " C-beam" : ""} (as in this frame)`;
+}
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
+/** Shows what is chosen, and for each option what else it would change. */
+function showPicker() {
+  const on = LEVELS[0].value === EXTRUSION;
+  $("extrusion").hidden = !on;
+  if (!on) return;
+  const made = choice.size === AS_MADE && chosen(), of = catalog.filter((p) => p.category === choice.category), frp = look.alloy === "FRP";
+  $("slot").value = choice.slot;
+  $("category").value = choice.category;
+  $("categoryRow").hidden = choice.slot === "v"; // those are all metric
+  const by = (size) => { const [w, h] = size.split("x"); return [parseFloat(w), size.includes("radius") ? 1000 : parseFloat(h)]; };
+  const sizes = choice.slot === "v" ? Object.keys(OWN_SIZES.v)
+    : [...new Set([...(choice.category === "Metric" ? Object.keys(OWN_SIZES.t) : []), ...of.map((p) => p.size)])].sort((a, b) => by(a)[0] - by(b)[0] || by(a)[1] - by(b)[1]);
+  fill($("size"), [...(made ? [[AS_MADE, madeText()]] : []), ...sizes.map((s) => [s, sizeText(s)])], choice.size, "Choose a size", false);
+  const real = choice.slot === "t" && !ownSize() && !made ? of.filter((p) => p.size === choice.size && !isFrp(p)) : [];
+  const say = (trait, value) => (trait === "open" ? `${value} open` : value);
+  for (const key of TRAITS) {
+    const values = [...new Set(real.map((p) => traitOf(p, key)))].filter(Boolean);
+    if (key === "open") values.sort((a, b) => b.localeCompare(a));
+    fill($(key), values.length < 2 && key !== "open" ? [] : values.map((value) => {
+      const p = nearestProfile(key, value), also = value === choice[key] ? [] : TRAITS.filter((t) => t !== key && traitOf(p, t) !== choice[t] && traitOf(p, t)).map((t) => say(t, traitOf(p, t)));
+      return [value, capital(value) + (also.length ? ` (${also.join(", ")})` : "")];
+    }), choice[key], "Choose");
+  }
+  $("boreRow").hidden = !bar;
+  const asIs = (value) => (value ? [] : [["", "As it is now"]]);
+  fill($("alloy"), [...asIs(look.alloy), ["6005A-T61", "Aluminum 6005A-T61"], ["6063-T6", "Aluminum 6063-T6"], ["6063-T5", "Aluminum 6063-T5 (architectural)"], ["6061-T6", "Aluminum 6061-T6 (structural)"],
+    ...(real.length && choice.category === "Fractional" && choice.size === "1.5x1.5" ? [["FRP", "FRP (1515FRP-Black)"]] : [])], look.alloy ?? "", "Choose");
+  fill($("finish"), frp ? [] : [...asIs(look.finish), ["anodized", "Anodized"], ["powder coat", "Powder coat"], ["brushed", "Brushed"], ["polished", "Polished"]], look.finish ?? "", "Choose");
+  const named = ["silver", "black", "blue"].includes(look.color);
+  fill($("color"), !frp && look.finish === "anodized" ? [["silver", "Silver"], ["black", "Black"], ["blue", "Blue"], ["code", "Color code"]] : [], named ? look.color : "code", "Choose");
+  $("colorCodeRow").hidden = frp || !look.color || named;
+  $("colorCode").value = !look.color || named ? colorCode : look.color;
+}
+/** An extrusion's shape with its alloy and finish. */
+const dressed = (shape, { alloy, finish, color }) => ({ ...shape, ...(alloy ? { alloy } : {}), ...(finish && alloy !== "FRP" ? { finish, ...(color ? { color } : {}) } : {}) });
+/** Takes the profile that was chosen, by what was chosen last. */
+let asked = 0;
+async function useExtrusion(key) {
+  const now = ++asked, own = ownSize();
+  if (choice.size === AS_MADE && chosen() && key === "size") return;
+  if (own) {
+    if (!bar || !sameBar(own, bar)) $("bore").value = DEFAULT_BORE[own.series];
+    [section, bar] = [null, own];
+    if (look.alloy === "FRP") look = { alloy: DEFAULT_ALLOY[choice.slot], finish: "anodized", color: "silver" };
+  } else {
+    const frp = key === "alloy" && look.alloy === "FRP", p = frp ? catalog.find(isFrp) : nearestProfile(key);
+    if (!p) return showPicker(); // the catalog couldn't be read
+    if (!frp && look.alloy === "FRP") look = { alloy: DEFAULT_ALLOY.t, finish: "anodized", color: "silver" };
+    if (section?.id !== p.id) {
+      const found = await physcad.commands.run("frameProfile", { id: p.id });
+      if (now !== asked || LEVELS[0].value !== EXTRUSION) return; // another was picked meanwhile
+      [section, bar] = [found, null];
+    }
+    choice = choiceNow();
+  }
+  // Those from before get an alloy and a finish with a profile that is new to them.
+  if (look.alloy !== "FRP") look = { alloy: look.alloy ?? DEFAULT_ALLOY[choice.slot], finish: look.finish ?? "anodized", ...(look.finish ? (look.color ? { color: look.color } : {}) : { color: "silver" }) };
+  lastSize[sizeList()] = choice.size;
+  showPicker();
+  await changed();
+}
+function pickOption(key) {
+  const was = { ...choice };
+  if (key === "slot" || key === "category" || key === "size" || TRAITS.includes(key)) {
+    choice[key] = $(key).value;
+    if (key === "slot" || key === "category") choice.size = lastSize[sizeList()];
+    if (key === "slot" && look.alloy === DEFAULT_ALLOY[was.slot]) look = { ...look, alloy: DEFAULT_ALLOY[choice.slot] };
+  }
+  if (key === "alloy") {
+    const other = look.alloy === "FRP" || $("alloy").value === "FRP";
+    look = other ? { alloy: $("alloy").value, ...($("alloy").value === "FRP" ? {} : { finish: "anodized", color: "silver" }) } : { ...look, alloy: $("alloy").value || undefined };
+    if (!other) { showPicker(); return changed(); }
+  }
+  if (key === "finish") look = { alloy: look.alloy, finish: $("finish").value || undefined, ...({ anodized: { color: "silver" }, "powder coat": { color: colorCode } }[$("finish").value] ?? {}) };
+  if (key === "color") look = { ...look, color: $("color").value === "code" ? colorCode : $("color").value };
+  if (key === "colorCode") {
+    const [, hex] = /^#?([0-9a-f]{6})$/i.exec($("colorCode").value.trim()) ?? [];
+    if (hex) look = { ...look, color: colorCode = `#${hex.toLowerCase()}` };
+    else physcad.ui.toast("A color code is # and six digits or letters a to f, such as #2f6fde", "warning");
+  }
+  if (["finish", "color", "colorCode"].includes(key)) { showPicker(); return changed(); }
+  return useExtrusion(key);
+}
+for (const key of ["slot", "category", "size", ...TRAITS, "alloy", "finish", "color", "colorCode"]) {
+  $(key).addEventListener("change", () => { making ||= !editing; loading = Promise.resolve(pickOption(key)).catch(fail); });
+}
+let numbered = ""; // what the part number shown is for
+async function showPart() {
+  const own = chosen() && LEVELS[0].value === EXTRUSION ? read() : null, sketch = sketching(), key = own ? JSON.stringify([own.section?.id, bar, look, sketch]) : "";
+  if (key === numbered) return;
+  numbered = key;
+  const part = own && await physcad.commands.run("extrusionPart", own).catch(() => null);
+  if (key !== numbered) return;
+  $("partHint").hidden = !part;
+  $("partHint").textContent = part ? `Part number ${part.number}: ${part.description}.${sketch ? " A sketch gets only the shape: the part number, material and finish are for a body." : ""}` : "";
 }
 
 // ---- A profile drawn in a sketch. A frame keeps a copy of it, so the frame stays as it is when the sketch changes: one being
@@ -148,19 +295,17 @@ async function useSection(id) {
 for (const select of [...LEVELS, $("section")]) {
   select.addEventListener("change", () => { making ||= !editing;
     refused = "";
-    if (isDrawn(section) !== drawing()) section = null;
+    if (isDrawn(section) !== drawing() || isCatalog(section)) section = null;
+    bar = null;
+    if (choice.size === AS_MADE) choice.size = lastSize[sizeList()];
     showSections();
-    loading = (drawing() ? listSketches().then(() => { showSketches(); return useSketch(); }) : useSection($("section").value)).catch(fail);
+    loading = (LEVELS[0].value === EXTRUSION ? useExtrusion() : drawing() ? listSketches().then(() => { showSketches(); return useSketch(); }) : useSection($("section").value)).catch(fail);
   });
 }
 
-const read = () => (section ? { section, length: $("length").value, along: $("along").value, reference: reference.at } : {
-  profile: $("profile").value,
-  series: String($("series").value),
-  columns: Math.round($("columns").value),
-  rows: Math.round($("rows").value),
+const read = () => ({
+  ...(section && !isCatalog(section) ? { section } : dressed(section ? { section } : { ...bar, bore: $("bore").value }, look)),
   length: $("length").value,
-  bore: $("bore").value,
   along: $("along").value,
   reference: reference.at,
 });
@@ -224,7 +369,7 @@ function referencePoints(loops, of = read()) {
     }
     for (const c of guides) if (c.line ?? c.arc) for (const at of [(c.line ?? c.arc)[0], (c.line ?? c.arc).at(-1)]) add(at, "Construction point");
     for (const c of guides) if (c.line) add(middle(...c.line), "Construction midpoint");
-  } else if (of.section) {
+  } else if (of.section && !isCatalog(of.section)) {
     for (const { at, label } of of.section.points ?? []) add(at, label);
     add([0, 0], "Origin");
     // Round profiles have no point of their own at these.
@@ -233,15 +378,17 @@ function referencePoints(loops, of = read()) {
   }
   for (const [first] of loops) if (first.circle) add(first.circle.slice(0, 2), "Hole center");
   // The middle of each channel's opening, level with the outer face: in the gap, so not on the outline.
-  const { columns = 0, rows = 0, series } = of, W = columns * series, H = rows * series;
-  for (let c = 0; c < columns; c++) for (const y of [-H / 2, H / 2]) add([(c + 0.5) * series - W / 2, y], "Channel center");
-  for (let r = 0; r < rows; r++) for (const x of [-W / 2, W / 2]) add([x, (r + 0.5) * series - H / 2], "Channel center");
-  if (!of.section) for (const loop of loops.slice(1)) {
-    if (loop[0].line) add([0, 1].map((k) => loop.reduce((sum, c) => sum + c.line[0][k], 0) / loop.length), "Cavity center");
+  const extrusion = !of.section || isCatalog(of.section);
+  if (extrusion) for (const at of of.section?.slots ?? slotCenters(of)) add(at, "Channel center");
+  if (extrusion) for (const loop of loops.slice(1)) {
+    if (!loop[0].circle) add([0, 1].map((k) => loop.reduce((sum, c) => sum + (c.line ?? c.arc)[0][k], 0) / loop.length), "Cavity center");
   }
-  for (const c of loops.flat()) for (const at of c.line ?? (c.arc ? [c.arc[0], c.arc[2]] : [])) add(at, "Corner");
+  // Grooves have none: there would be too many to click.
+  const small = !of.section?.part?.about.includes("grooved") ? [] : loops[0].flatMap(({ line }) => (line && Math.hypot(line[1][0] - line[0][0], line[1][1] - line[0][1]) < 1.6 ? line : []));
+  const plain = (at) => !small.some((p) => samePoint(p, at));
+  for (const c of loops.flat()) for (const at of c.line ?? (c.arc ? [c.arc[0], c.arc[2]] : [])) if (plain(at)) add(at, "Corner");
   for (const c of loops.flat()) {
-    if (c.line) add(middle(...c.line), "Midpoint");
+    if (c.line && c.line.every(plain)) add(middle(...c.line), "Midpoint");
     if (c.arc) add(c.arc[1], "Arc midpoint");
   }
   // Last, so only those that nothing else is at: rounded corners, say.
@@ -514,16 +661,20 @@ function keepOrient() {
   Object.assign(starts.line, { along: now.along });
   starts[p && isLine(p) ? "line" : "other"] = { ...now };
 }
-/** Gives the others what was just changed about one's profile or length, and only that. */
+/** Gives the others what was just changed about one's profile, alloy, finish or length, and only that. */
 function shareShape(was, now) {
-  const other = !sameSection(now.shape.section, was.shape.section);
+  const isExtrusion = (s) => !s.section || isCatalog(s.section), bare = ({ alloy, finish, color, bore, ...shape }) => shape;
+  const other = !sameShape(bare(now.shape), bare(was.shape)), differs = (f) => now.shape[f] !== was.shape[f];
+  const frp = [now, was].some((o) => o.shape.alloy === "FRP") && differs("alloy");
   for (const [key, o] of orients) {
     if (key === active) continue;
-    const next = { ...o };
-    if (other) next.shape = now.shape;
-    else if (!now.shape.section && !o.shape.section) {
-      next.shape = { ...o.shape };
-      for (const f of Object.keys(now.shape)) if (now.shape[f] !== was.shape[f]) next.shape[f] = now.shape[f];
+    const next = { ...o }, mixed = o.shape.alloy === "FRP" || !isExtrusion(o.shape) || !isExtrusion(now.shape);
+    if (frp || (other && mixed)) next.shape = now.shape;
+    else if (!mixed) {
+      const { alloy, finish, color, ...shape } = other ? { ...o.shape, ...now.shape } : o.shape;
+      const kept = other ? { ...bare(now.shape), ...("bore" in now.shape ? { bore: now.shape.bore } : {}) } : "bore" in shape && differs("bore") ? { ...shape, bore: now.shape.bore } : shape;
+      const coat = differs("finish") || differs("color") ? now.shape : o.shape;
+      next.shape = dressed(kept, { alloy: differs("alloy") ? now.shape.alloy : o.shape.alloy, finish: coat.finish, color: coat.color });
     }
     for (const f of ["length", "lengthFrom"]) if (now[f] !== was[f]) next[f] = now[f];
     orients.set(key, next);
@@ -611,7 +762,7 @@ async function load(group, id) {
     const p = about ? { ...pick, frame, ...(beside.length ? { beside } : {}) } : { type: "unknown", frame, name };
     found.push([p, about || await describe(p), params, placed]);
   }
-  if (!editing) creating = { corner: $("corner").value, fields: Object.fromEntries(FIELDS.map((f) => [f, $(f).value])), lengthFrom: before || $("lengthFrom").value, group: LEVELS.map((s) => s.value), section, reference };
+  if (!editing) creating = { corner: $("corner").value, fields: Object.fromEntries(FIELDS.map((f) => [f, $(f).value])), lengthFrom: before || $("lengthFrom").value, group: LEVELS.map((s) => s.value), section, bar, choice, look, reference };
   editing = { group: group.id, inGroup: group.frames.map((f) => f.id), name: group.id ? group.name : frames[0]?.name, frames: frames.map((f) => f.id), called: new Map(frames.map((f) => [f.id, f.name])),
     corners: asJoined ? JSON.stringify([$("corner").value, frames.map((f) => f.id)]) : "" }; // how they're joined now; "": not as listed, so Update has something to do
   geometry = []; names.clear(); orients.clear(); kept.clear(); settings.clear();
@@ -652,7 +803,12 @@ async function load(group, id) {
 function useParams(params) {
   section = params.section ?? null;
   // One that isn't in the lists on this computer can still be kept.
-  if (section && !isDrawn(section) && !sections.some((s) => s.id === section.id)) { sections.push(section); unlisted.set(section.id, section); }
+  if (section && !isDrawn(section) && !isCatalog(section) && !sections.some((s) => s.id === section.id)) { sections.push(section); unlisted.set(section.id, section); }
+  bar = section ? null : cells(params.profile, params.series, params.columns, params.cBeam ? 0 : params.rows ?? 1);
+  if (bar || isCatalog(section)) {
+    choice = choiceNow();
+    look = Object.fromEntries(["alloy", "finish", "color"].filter((f) => params[f]).map((f) => [f, params[f]]));
+  }
   refused = "";
   showSections(groupOf(section), section?.id);
   show(params);
@@ -663,7 +819,7 @@ function leave() {
   editing = placingFor = null;
   geometry = []; names.clear(); orients.clear();
   active = null;
-  ({ section, reference } = creating);
+  ({ section, bar, choice, look, reference } = creating);
   showSections(creating.group, section?.id);
   show(creating.fields);
   $("lengthFrom").value = creating.lengthFrom;
@@ -1081,7 +1237,7 @@ function orientHint() {
 
 function layout() {
   followPicking();
-  for (const row of document.querySelectorAll(".slotted")) row.hidden = !!section;
+  showPart();
   const sketch = sketching(), existing = $("target").value === "existing";
   $("outputRow").hidden = !!editing;
   $("details").hidden = $("referencePoint").hidden = !chosen();
@@ -1219,8 +1375,7 @@ async function changed() {
   layout();
   preview();
 }
-$("series").addEventListener("change", () => { $("bore").value = DEFAULT_BORE[$("series").value]; changed(); });
-for (const f of FIELDS) if (f !== "series") $(f).addEventListener("change", () => { if (f === "along") keepOrient(); changed(); });
+for (const f of FIELDS) $(f).addEventListener("change", () => { if (f === "along") keepOrient(); changed(); });
 // Those of the next pick are kept for next time, but not a line's: that always starts flat.
 for (const f of ["direction", "turn"]) $(f).addEventListener("change", () => {
   keepOrient();
@@ -1266,11 +1421,21 @@ $("openSketch").addEventListener("click", () => physcad.commands.run("sketch.edi
 (async () => {
   const last = await physcad.storage.get("last");
   sections = await physcad.commands.run("frameProfiles").catch((e) => { fail(e); return []; });
+  // Two are 40x40 alike: the one of four 20 mm cells is told apart by its series.
+  catalog = (await physcad.commands.run("extrusionProfiles", {}).catch((e) => { fail(e); return []; })).map((p) => (p.number === "20-4040" ? { ...p, size: "40x40 20 series" } : p));
   material = (await physcad.storage.get("material")) ?? material;
   await listSketches().catch(() => {}); // no document is open, say
   // The profile last used can be picked again, listed on this computer or not; it isn't chosen already.
-  if (last?.section && !isDrawn(last.section)) useParams(last);
-  section = null;
+  // An extrusion's options are as they were, once that's chosen; one from before they were these gets 80/20's of its size.
+  if (last && !isDrawn(last.section)) useParams(last);
+  if (bar && choice.size === AS_MADE) {
+    const size = bar.series === "20" && barSize() === "40x40" ? "40x40 20 series" : barSize();
+    choice.size = catalog.some((p) => p.category === choice.category && p.size === size) ? size : lastSize[choice.category];
+  }
+  if (choice.size === AS_MADE) choice.size = lastSize[sizeList()];
+  look = { ...(look.alloy ? look : { ...look, alloy: DEFAULT_ALLOY[choice.slot] }), ...(look.finish || look.alloy === "FRP" ? {} : { finish: "anodized", color: "silver" }) };
+  if (/^#/.test(look.color)) colorCode = look.color;
+  section = bar = null;
   showSections([], "");
   reference = { at: [0, 0], label: "Center" };
   show({ ...last, along: "start" }); // the reference point starts afresh

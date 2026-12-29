@@ -33,7 +33,7 @@ body:
       description: The profile and placement you used. A screenshot of the whole panel works too.
       placeholder: |
         Create as (body or sketch):
-        Standard, and its type, size and profile (or slot, series, columns, rows and center bore):
+        Standard, and its type, size and profile (or the part number, material and finish of an aluminum extrusion):
         Length:
         Place on (origin or picked geometry), and what was picked:
         Direction, turn and reference point:

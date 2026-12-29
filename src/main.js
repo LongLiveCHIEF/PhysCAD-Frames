@@ -3,8 +3,19 @@
 // The geometry itself is in build.js.
 /// <reference path="../physcad-plugin.d.ts" />
 
-// Per series: the default centre bore (tap drill for M5 / M8) and the largest that leaves a sound core.
-const SERIES = { 20: { bore: 4.2, maxBore: 6 }, 30: { bore: 6.8, maxBore: 10 }, 40: { bore: 6.8, maxBore: 13 } };
+// Per series: the default centre bore (the maker's own, or the tap drill for M5 / M8), the largest that leaves a sound core, and the radius of
+// the outer corners, as in build.js. 10in and 15in are the fractional 10 and 15 series, with their cell's size in inches; the others' name is their size in mm.
+const SERIES = {
+  10: { bore: 2.5, maxBore: 3, radius: 0.25 }, 15: { bore: 2.55, maxBore: 3.8, radius: 0.25 }, 20: { bore: 4.2, maxBore: 6, radius: 1.5 }, 25: { bore: 5, maxBore: 7, radius: 1.3 },
+  30: { bore: 6.8, maxBore: 10, radius: 2 }, 40: { bore: 6.8, maxBore: 13, radius: 2.5 }, 45: { bore: 10, maxBore: 15, radius: 3 },
+  "10in": { inches: 1, bore: 5.207, maxBore: 7, radius: 2.108 }, "15in": { inches: 1.5, bore: 6.655, maxBore: 10.5, radius: 3.175 },
+};
+// A C-beam has cBeam instead of rows: it's 2 cells high.
+const cellCounts = ({ columns, rows, cBeam }) => [columns, cBeam ? 2 : rows];
+const cellSize = (series) => (SERIES[series].inches ? SERIES[series].inches * 25.4 : Number(series));
+const extrusionSize = (own) => cellCounts(own).map((n) => n * cellSize(own.series));
+/** Its size as names have it: 40x20, or 2x1 in. */
+const sizeName = (own) => { const { inches } = SERIES[own.series]; return inches ? `${cellCounts(own).map((n) => n * inches).join("x")} in` : extrusionSize(own).join("x"); };
 
 // ---- Profiles other than the extrusions above: a feature keeps the whole profile as its `section`, so it
 // rebuilds the same on any computer, whatever that has in its lists. A section is plain data, mm:
@@ -17,6 +28,10 @@ const SERIES = { 20: { bore: 4.2, maxBore: 6 }, 30: { bore: 6.8, maxBore: 10 }, 
 //   points    optional, more reference points: [{ at: [x, y], label }]
 //   guides    optional, curves that are only shown with it, a sketch's construction geometry: as in loops, or { through: points }
 //   material  optional, material.list's id for new bodies; without it they're given none
+// and those from 80/20's catalog, further down, also have:
+//   shell     the outline without its slots and grooves: what other frames are cut to fit round
+//   slots     the middle of each slot's opening: [[x, y]]
+//   part      { number, black, about }: its part number, what is added to that for a black one, and what sets it apart in words
 const SECTION_FORMAT = 1;
 
 function checkedSection(section) {
@@ -25,13 +40,15 @@ function checkedSection(section) {
   const meets = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-3;
   if (!section || typeof section !== "object") throw bad(physcad.tx("it isn't a profile"));
   if (section.format !== SECTION_FORMAT) throw bad(physcad.tx("it's in a format this version doesn't know"));
-  const { id, name, group = [], loops, points = [], guides = [], material } = section;
+  const { id, name, group = [], loops, points = [], guides = [], material, shell, slots, part } = section;
   const text = (t) => typeof t === "string" && t.length > 0 && t.length <= 200;
   if (!text(id) || !text(name) || !Array.isArray(group) || group.length > 3 || !group.every(text)) throw bad(physcad.tx("its id, name or group is missing or wrong"));
   if (material !== undefined && !text(material)) throw bad(physcad.tx("its material must be a material's id"));
   if (!Array.isArray(points) || !points.every((p) => point(p?.at) && text(p.label))) throw bad(physcad.tx("its reference points are wrong"));
   if (!Array.isArray(loops) || !loops.length) throw bad(physcad.tx("it has no outline"));
-  for (const loop of loops) {
+  if (slots !== undefined && !(Array.isArray(slots) && slots.every(point))) throw bad(physcad.tx("its slots are wrong"));
+  if (part !== undefined && !(text(part?.number) && text(part.about) && (part.black === undefined || text(part.black)))) throw bad(physcad.tx("its part number is wrong"));
+  for (const loop of [...loops, ...(shell === undefined ? [] : [shell])]) {
     if (!Array.isArray(loop) || !loop.length) throw bad(physcad.tx("one of its loops is empty"));
     if (loop[0]?.circle) {
       const { circle } = loop[0];
@@ -45,7 +62,7 @@ function checkedSection(section) {
   const guide = ({ line, arc, circle, through } = {}) => (circle ? circle.length === 3 && circle.every(Number.isFinite)
     : [[line, 2], [arc, 3], [through, through?.length]].some(([p, n]) => Array.isArray(p) && p.length > 1 && p.length === n && p.every(point)));
   if (!Array.isArray(guides) || !guides.every((g) => guide(g ?? undefined))) throw bad(physcad.tx("one of its construction curves is wrong"));
-  const checkedOne = { format: SECTION_FORMAT, id, name, group, loops, ...(points.length ? { points } : {}), ...(guides.length ? { guides } : {}), ...(material ? { material } : {}) };
+  const checkedOne = { format: SECTION_FORMAT, id, name, group, loops, ...(points.length ? { points } : {}), ...(guides.length ? { guides } : {}), ...(material ? { material } : {}), ...(shell ? { shell } : {}), ...(slots ? { slots } : {}), ...(part ? { part } : {}) };
   // A feature's settings can be 64 KB in all.
   if (JSON.stringify(checkedOne).length > 48000) throw bad(physcad.tx("it has too many curves"));
   return checkedOne;
@@ -113,7 +130,56 @@ async function readStandards() {
   });
 }
 
+// ---- 80/20's T-slot profiles, from src/extrusions.json, which tasks/extrusions.mjs writes. Each is one part number, with what it can be chosen by:
+//   category  Fractional or Metric
+//   size      width x height, in or mm: "1.5x3"
+//   weight    standard, lite or ultra lite
+//   surface   grooved or smooth; only for fractional ones
+//   open      how many faces have slots, and for 2 whether they're adjacent or opposite: "2 adjacent"
+//   corner    quarter round or 45° cut, if a corner isn't square
+//   black     what the number of a black one ends in
+//   mass      in the catalog, lb/in or kg/m
+//   loops, shell, slots   as a section has them, but each loop as its corners: [x, y], [x, y, the radius it's rounded to] or, where an arc starts,
+//             [x, y, 0, a point it goes through]. A single corner is a circle
+const CATALOG = "8020:";
+const fromCatalog = (section) => !!section?.id.startsWith(CATALOG);
+let catalog = null; // a promise of it
+const extrusionProfiles = () => (catalog ??= physcad.plugin.file("src/extrusions.json").then((file) => JSON.parse(new TextDecoder().decode(file)).profiles).catch((e) => { catalog = null; throw e; }));
+
+/** A loop given as its corners, as curves. */
+function curvesOf(corners) {
+  if (corners.length === 1) return [{ circle: corners[0] }];
+  const at = (i) => corners[(i + corners.length) % corners.length], curves = [];
+  // Where each corner's rounding starts and ends, and its middle.
+  const ends = corners.map(([x, y, r], i) => {
+    const p = [x, y];
+    if (!r) return { from: p, to: p };
+    const [u, v] = [at(i - 1), at(i + 1)].map((q) => { const d = [q[0] - x, q[1] - y], l = Math.hypot(...d); return d.map((c) => c / l); });
+    const half = Math.acos(u[0] * v[0] + u[1] * v[1]) / 2, w = [u[0] + v[0], u[1] + v[1]], l = Math.hypot(...w);
+    const along = (dir, by) => [x + dir[0] * by, y + dir[1] * by], flat = r / Math.tan(half);
+    return { from: along(u, flat), middle: along(w, (r / Math.sin(half) - r) / l), to: along(v, flat) };
+  });
+  ends.forEach(({ from, middle, to }, i) => {
+    const next = ends[(i + 1) % ends.length].from, through = corners[i][3];
+    if (middle) curves.push({ arc: [from, middle, to] });
+    if (through) curves.push({ arc: [to, through, next] });
+    else if (Math.hypot(to[0] - next[0], to[1] - next[1]) > 1e-6) curves.push({ line: [to, next] });
+  });
+  return curves;
+}
+function catalogSection({ id, category, size, weight, surface, open, corner, black, loops, shell, slots }) {
+  const about = [`${size}${category === "Fractional" ? " in" : ""}`, ...(weight === "standard" ? [] : [weight]), ...(surface ? [surface] : []), ...(corner ? [corner] : []), ...(open === "4" ? [] : [`${open} open`])];
+  return {
+    format: SECTION_FORMAT, id: CATALOG + id, name: `T-slot extrusion ${about[0]}`, group: ["Aluminum extrusion"],
+    loops: loops.map(curvesOf), shell: curvesOf(shell), slots, part: { number: id, ...(black ? { black: `${id}-${black}` } : {}), about: about.join(", ") },
+  };
+}
+
 async function profileById(id) {
+  if (id.startsWith(CATALOG)) {
+    const own = (await extrusionProfiles()).find((p) => CATALOG + p.id === id);
+    if (own) return catalogSection(own);
+  }
   const found = (await standardProfiles()).find((p) => p.id === id);
   if (!found) throw new Error(physcad.tx("There's no profile {0}", id));
   return found.section();
@@ -127,6 +193,17 @@ physcad.commands.register({
   description: "List the standard tube and pipe profiles as { id, name, group: [standard, type, size] }. Give group to list only part of them: the standards are AISC, ANSI / ASTM, ISO / EN and AS/NZS, and all of them together are over 1400 profiles.",
   params: { type: "object", properties: { group: { type: "array", items: { type: "string" }, description: "Only those in this group, such as [\"AISC\", \"Pipe\"]" } } },
   run: async ({ group = [] }) => (await standardProfiles()).filter((p) => group.every((g, i) => p.group[i] === g)).map(({ id, name, group: g }) => ({ id, name, group: g })),
+});
+physcad.commands.register({
+  id: "extrusionProfiles",
+  title: "T-slot Extrusion Profiles",
+  description: "List 80/20's T-slot profiles as { id, category, size, weight, surface, open, corner, number }: open is how many faces have slots. Give any of those to list only the ones that have it. aluminumExtrusionGenerator's section takes the id.",
+  params: { type: "object", properties: {
+    category: { type: "string", enum: ["Fractional", "Metric"] }, size: { type: "string", description: "Width x height, in or mm: \"1.5x3\", \"40x80\"" }, weight: { type: "string", enum: ["standard", "lite", "ultra lite"] },
+    surface: { type: "string", enum: ["grooved", "smooth"], description: "Fractional ones only" }, open: { type: "string", enum: ["1", "2 adjacent", "2 opposite", "3", "4"] }, corner: { type: "string", enum: ["quarter round", "45° cut"] },
+  } },
+  run: async (wanted) => (await extrusionProfiles()).filter((p) => Object.entries(wanted).every(([k, v]) => p[k] === v))
+    .map(({ id, category, size, weight, surface, open, corner }) => ({ id: CATALOG + id, category, size, weight, ...(surface ? { surface } : {}), open, ...(corner ? { corner } : {}), number: id })),
 });
 physcad.commands.register({
   id: "frameProfile",
@@ -146,39 +223,120 @@ function checkedPlace({ length = 100, reference = [0, 0], along = "start" }, [[x
   return { length, reference, along };
 }
 
+// New bodies are given this material (material.list's id for Aluminum 6061-T6) unless they have an alloy, or their section's own if it has
+// one. Not when one is edited: it may have been given another since. But an alloy, or the material a profile from a sketch has, is chosen
+// with it, so that is given whenever it's a new choice.
+const MATERIAL = "aluminum-6061";
+
+// ---- What an extrusion is made of and its finish: settings of its own, beside its profile. Those made before there were any have none.
+// The alloys that PhysCAD doesn't have are added to the document, as its own materials: density in g/cm3, strengths in MPa, stiffness in GPa,
+// conductivity in W/(m K), expansion in um/(m K).
+const METAL = { category: "Metal", density: 2.7, poissonRatio: 0.33, thermalExpansion: 23.4, color: "#c8cbcf", roughness: 0.4 };
+const ALLOYS = {
+  "6005A-T61": { id: "custom-frames-6005a-t61", name: "Aluminum 6005A-T61", ...METAL, yieldStrength: 240, tensileStrength: 260, youngsModulus: 69.5, thermalConductivity: 188 },
+  "6063-T5": { id: "custom-frames-6063-t5", name: "Aluminum 6063-T5", ...METAL, yieldStrength: 145, tensileStrength: 186, youngsModulus: 68.9, thermalConductivity: 209 },
+  "6063-T6": { id: "custom-frames-6063-t6", name: "Aluminum 6063-T6", ...METAL, yieldStrength: 214, tensileStrength: 241, youngsModulus: 68.9, thermalConductivity: 200 },
+  "6061-T6": { id: MATERIAL },
+  FRP: { id: "custom-frames-frp", name: "FRP (fiber reinforced polyurethane)", category: "Composite", density: 1.97, color: "#1d1e20", roughness: 0.6 },
+};
+const COLORS = { silver: "#c8cbcf", black: "#1d1e20", blue: "#2455a4" };
+// Each as PhysCAD's appearance.edit has it. Brushed and polished ones are to look like stainless steel.
+const FINISHES = {
+  anodized: { finish: "anodized", roughness: 0.4 }, "powder coat": { finish: "powder", roughness: 0.6 },
+  brushed: { finish: "brushed", roughness: 0.35, color: "#c4c6c8" }, polished: { finish: null, roughness: 0.08, color: "#d3d5d7" },
+};
+const isFrp = (section) => fromCatalog(section) && section.part?.number.startsWith("1515FRP");
+/** { alloy, finish, color } as an extrusion keeps them: only those given, but one from the catalog always has them. */
+function checkedLook(args) {
+  const { section } = args, own = fromCatalog(section);
+  if (isFrp(section)) return { alloy: "FRP" }; // it only comes as it is
+  const { alloy = own ? "6005A-T61" : undefined, finish = own ? "anodized" : undefined } = args;
+  if (alloy !== undefined && (!Object.hasOwn(ALLOYS, alloy) || alloy === "FRP")) throw new Error(physcad.tx("The alloy must be one of {0}; FRP is only for 1515FRP-Black", Object.keys(ALLOYS).filter((a) => a !== "FRP").join(", ")));
+  if (finish !== undefined && !Object.hasOwn(FINISHES, finish)) throw new Error(physcad.tx("The finish must be one of {0}", Object.keys(FINISHES).join(", ")));
+  const colored = finish === "anodized" || finish === "powder coat", { color = finish === "anodized" ? "silver" : undefined } = args;
+  if (colored && !(/^#[0-9a-f]{6}$/i.test(color) || (finish === "anodized" && Object.hasOwn(COLORS, color)))) {
+    throw new Error(finish === "anodized" ? physcad.tx("The color must be silver, black, blue or a color code such as #2f6fde") : physcad.tx("A powder coat needs a color code such as #2f6fde"));
+  }
+  return { ...(alloy ? { alloy } : {}), ...(finish ? { finish } : {}), ...(colored ? { color: color.toLowerCase() } : {}) };
+}
+
 function checked(args) {
   if (args.section) {
     const section = checkedSection(args.section);
     // The profile's own origin and points may be off it.
     const box = sectionBox(section).map(([min, max]) => [Math.min(min, 0), Math.max(max, 0)]);
-    return { section, ...checkedPlace(args, box) };
+    return { section, ...(fromCatalog(section) ? checkedLook({ ...args, section }) : {}), ...checkedPlace(args, box) };
   }
   const { profile = "t" } = args;
   if (profile !== "t" && profile !== "v") throw new Error(physcad.tx("The profile must be t (T-slot) or v (V-slot)"));
   const series = String(args.series ?? 20), s = SERIES[series];
-  if (!s) throw new Error(physcad.tx("The series must be 20, 30 or 40"));
-  const { columns = 1, rows = 1, bore = s.bore } = args;
+  if (!s) throw new Error(physcad.tx("The series must be 10, 15, 20, 25, 30, 40 or 45, or 10in or 15in"));
+  const cBeam = args.cBeam ?? false;
+  if (typeof cBeam !== "boolean") throw new Error(physcad.tx("cBeam must be true or false"));
+  if (s.inches && (profile === "v" || cBeam)) throw new Error(physcad.tx("The fractional series are T-slot only, and have no C-beam"));
+  if (cBeam && args.rows != null) throw new Error(physcad.tx("A C-beam can't have rows: leave them out"));
+  const { columns = cBeam ? 4 : 1, rows = 1, bore = s.bore } = args;
   for (const n of [columns, rows]) {
     if (!Number.isInteger(n) || n < 1 || n > 4) throw new Error(physcad.tx("Columns and rows must be whole numbers from 1 to 4"));
   }
+  if (cBeam && columns < 3) throw new Error(physcad.tx("A C-beam needs 3 or 4 columns"));
   if (!(bore >= 0 && bore <= s.maxBore)) throw new Error(physcad.tx("The bore must be from 0 to {0} mm for this series", s.maxBore));
-  const box = [columns, rows].map((n) => [-n * series / 2, n * series / 2]);
-  return { profile, series, columns, rows, bore, ...checkedPlace(args, box) };
+  // Only what it has: those made before there were C-beams have no cBeam.
+  const size = { series, columns, ...(cBeam ? { cBeam } : { rows }) };
+  const box = extrusionSize(size).map((v) => [-v / 2, v / 2]);
+  return { profile, ...size, bore, ...checkedLook(args), ...checkedPlace(args, box) };
 }
 
-// New bodies are given this material (material.list's id for Aluminum 6061-T6), or their section's own if it has
-// one. Not when one is edited: it may have been given another since. But a profile from a sketch has its material chosen
-// with it, so that is given whenever it's a new choice.
-const MATERIAL = "aluminum-6061";
-async function setMaterial(body, { section }) {
-  if (!section) return physcad.commands.run("material.set", { bodies: [body], material: MATERIAL });
+async function setMaterial(body, { section, alloy }) {
+  if (!section || alloy) return physcad.commands.run("material.set", { bodies: [body], material: alloy ? await alloyId(alloy) : MATERIAL });
   // A profile from elsewhere may name a material this PhysCAD doesn't have: that's no reason not to make the body.
   const { material } = section;
   if (material) await physcad.commands.run("material.set", { bodies: [body], material })
     .catch(() => physcad.ui.toast(physcad.tx("The material {0} wasn't found, so none was set", material), "warning"));
 }
 const fromSketch = (section) => !!section?.id.startsWith("sketch:");
-const newMaterial = ({ section }, old) => fromSketch(section) && !(fromSketch(old.section) && old.section.material === section.material);
+const newMaterial = ({ section, alloy }, old) => (alloy ? alloy !== old.alloy : fromSketch(section) && !(fromSketch(old.section) && old.section.material === section.material));
+/** An alloy's id in this document, which gets it if it doesn't have it. */
+async function alloyId(alloy) {
+  const { id, ...own } = ALLOYS[alloy], { materials } = await physcad.commands.run("material.list", {});
+  if (materials.some((m) => m.id === id)) return id;
+  const { machining } = materials.find((m) => m.id === MATERIAL) ?? {}; // the aluminum ones are cut alike
+  await physcad.commands.run("material.add", { id, ...own, ...(own.category === "Metal" && machining ? { machining } : {}) });
+  return id;
+}
+
+/** An extrusion's part number and description, or null if it has none. V-slot and MakerBeam ones have no maker's numbers, so theirs say what they are. */
+function partOf(own) {
+  const { section, alloy, finish, color } = own, black = finish === "anodized" && color === "black";
+  const coated = !finish ? [] : [color ? `${color} ${finish}` : finish];
+  if (section) {
+    if (!section.part) return null;
+    const { number, about } = section.part;
+    return { number: (black && section.part.black) || number, description: [`80/20 T-slot extrusion ${about}`, alloy, ...coated].join(", ") };
+  }
+  const { profile, series, cBeam, columns, rows } = own, maker = { 10: "MakerBeam", 15: "MakerBeam XL" }[series], one = !cBeam && columns === 1 && rows === 1;
+  if (profile !== "v" && !(maker && one)) return null;
+  const [w, h] = extrusionSize(own).sort((a, b) => a - b), kind = profile !== "v" ? maker : cBeam ? "C-beam" : "V-slot";
+  const code = [kind.toUpperCase().replaceAll(" ", "-"), `${w}${h}`, ...(!color || color === "silver" ? [] : [color.replace("#", "").toUpperCase()])].join("-");
+  return { number: code, description: [`${kind} extrusion ${w}x${h}`, ...(alloy ? [alloy] : []), ...coated].join(", ") };
+}
+/** Gives extrusions their material, finish and part number: new ones (without old) all of it, others only what has changed. */
+async function dress(bodies, own, old) {
+  const run = physcad.commands.run, same = (a, b) => JSON.stringify(a) === JSON.stringify(b), lookOf = (p) => (p?.finish ? [p.finish, p.color ?? null] : null);
+  // It's made and in place by now: that PhysCAD won't do one of these is no reason to undo it.
+  const optional = (what, work) => work().catch((e) => physcad.ui.toast(physcad.tx("{0} couldn't be set: {1}", what, e.message), "warning"));
+  const look = lookOf(own), was = lookOf(old), remade = !old || newMaterial(own, old), part = partOf(own);
+  // An appearance is of one material, and all that share it change with it. So they leave the one they have first.
+  if (was && (remade || !same(look, was))) await optional(physcad.tx("The finish"), () => run("appearance.use", { bodies, appearance: null }));
+  if (remade) for (const body of bodies) await setMaterial(body, own);
+  if (look && (remade || !same(look, was))) await optional(physcad.tx("The finish"), async () => {
+    const [finish, color] = look, name = [...(color ? [color] : []), finish].join(" "), title = name[0].toUpperCase() + name.slice(1);
+    const { appearances = [] } = await run("appearance.list", {}), material = ALLOYS[own.alloy]?.id ?? MATERIAL, wanted = { color: COLORS[color] ?? color, ...FINISHES[finish] };
+    const have = appearances.find((a) => a.name === title && a.material === material && a.color === wanted.color && (a.finish ?? null) === wanted.finish);
+    await (have ? run("appearance.use", { bodies, appearance: have.id }) : run("appearance.edit", { bodies, ...wanted, name: title }));
+  });
+  if (!same(part, old ? partOf(old) : null)) await optional(physcad.tx("The part number"), () => run("part.set", { bodies, number: part?.number ?? null, description: part?.description ?? null }));
+}
 
 // ---- Placing on picked geometry: each pick becomes a target { at, x, z, b?, offset?, turn?, length? }.
 // at, x and z: the place, which way x runs there and which way is out, in the document. b: the joint
@@ -360,10 +518,22 @@ function loopPoints(loop) {
   });
 }
 
+/** An extrusion's outline without its slots, counter-clockwise. */
+function outlineOf(own) {
+  const [W, H] = extrusionSize(own), { radius } = SERIES[own.series], box = tube(W, H, 0, radius)[0];
+  if (!own.cBeam) return box;
+  // The top side has the channel in it, with sharp corners at the bottom.
+  const x = W / 2, y = H / 2, r = radius, k = r * (1 - Math.SQRT1_2), a = x - cellSize(own.series), line = (...p) => ({ line: p });
+  return [
+    ...box.slice(0, 4), line([x - r, y], [a + r, y]), { arc: [[a + r, y], [a + k, y - k], [a, y - r]] }, line([a, y - r], [a, 0]), line([a, 0], [-a, 0]),
+    line([-a, 0], [-a, y - r]), { arc: [[-a, y - r], [-a - k, y - k], [-a - r, y]] }, line([-a - r, y], [r - x, y]), ...box.slice(5),
+  ];
+}
+
 /** A frame as its joints need it: o is where its profile's middle starts, `ref` where its reference point does; half is half its width and height. */
-function jointFrame({ section, series, columns, rows, length, reference = [0, 0], along = "start" }, { o, x, y, z }) {
+function jointFrame({ section, length, reference = [0, 0], along = "start", ...own }, { o, x, y, z }) {
   // An extrusion's slots don't count: what is fitted round it doesn't go into them.
-  const loop = section ? section.loops[0] : tube(columns * series, rows * series, 0, { 20: 1.5, 30: 2, 40: 2.5 }[series])[0];
+  const loop = section ? section.shell ?? section.loops[0] : outlineOf(own);
   const points = loopPoints(loop), box = [0, 1].map((k) => [Math.min(...points.map((p) => p[k])), Math.max(...points.map((p) => p[k]))]);
   const center = box.map(([a, b]) => (a + b) / 2), half = box.map(([a, b]) => (b - a) / 2);
   const ref = plus(o, z, -{ start: 0, middle: length / 2, end: length }[along]);
@@ -560,12 +730,12 @@ async function place(params, args) {
         ({ error } = await physcad.features.get(id));
       }
       if (error) throw new Error(error);
-      await setMaterial(id, own);
       if (!target.b) continue;
       const joint = await addFeature(jointOn(id, target));
       made.push(joint);
       await checkFeature(joint);
     }
+    if (ids.length) await dress(ids, params);
   } catch (e) {
     // Leave nothing half placed.
     for (const id of made.reverse()) await physcad.commands.run("timeline.delete", { id }).catch(() => {});
@@ -630,7 +800,7 @@ async function changeFrame(params, args) {
   const stays = Object.fromEntries(["poses", "placed", "corners"].filter((k) => old[k]).map((k) => [k, old[k]]));
   if (!picks) {
     const cuts = old.cuts && await recut(old.cuts, { ...params, trims: old.trims }, await poseNow(id, features), features, id), kept = await updateCut(id, withCuts({ ...params, ...stays }, cuts));
-    if (newMaterial(params, old)) await setMaterial(id, params);
+    await dress([id], params, old);
     return kept;
   }
   const { target, own: placed } = await onlyPlace(params, args), joint = jointOf(features, id), pose = poseOn(target);
@@ -669,7 +839,7 @@ async function changeFrame(params, args) {
     for (const undo of back.reverse()) await undo().catch(() => {});
     throw e;
   }
-  if (newMaterial(params, old)) await setMaterial(id, params);
+  await dress([id], params, old);
   return own;
 }
 
@@ -776,9 +946,9 @@ async function cutBy(id, f, own, by, features, was) {
     }
     const g = jointFrame(params, pose);
     if (!overlap({ f, own: { trims: own.trims } }, { f: g, own: params })) continue;
-    const { profile, series, columns, rows, section, length, trims = [], cuts = [] } = params;
+    const { profile, series, columns, rows, cBeam, section, length, trims = [], cuts = [] } = params;
     const ends = [...trims.map(({ cope: _, ...t }) => t), ...cuts.flatMap(({ trim }) => (trim && !trim.tools ? [{ ...trim, cut: true }] : []))];
-    tools.push({ id: other, ...(section ? { loop: section.loops[0] } : { profile, series, columns, rows }), length, ...(ends.length ? { trims: ends } : {}), ...seenFrom(baseOf(g)) });
+    tools.push({ id: other, ...(section ? { loop: section.shell ?? section.loops[0] } : { profile, series, columns, ...(cBeam ? { cBeam } : { rows }) }), length, ...(ends.length ? { trims: ends } : {}), ...seenFrom(baseOf(g)) });
   }
   return tools.length ? { trim: { tools, on: base } } : { why: "clear" };
 }
@@ -1419,15 +1589,19 @@ mayBeTried().catch(() => {});
 physcad.commands.register({
   id: "aluminumExtrusionGenerator",
   title: "Aluminum Extrusion",
-  description: "Generate a T-slot or V-slot aluminum extrusion running along +Z, its reference point on the origin; or, with picks, one placed by that point on each thing picked, rigidly jointed if that is on a body. With section, it's a standard steel tube, pipe or PVC pipe, or a profile drawn in a sketch, instead. They go in the active component. New extrusions are Aluminum 6061-T6; others get their section's material.",
+  description: "Generate a T-slot or V-slot aluminum extrusion running along +Z, its reference point on the origin; or, with picks, one placed by that point on each thing picked, rigidly jointed if that is on a body. With section, it's a standard steel tube, pipe or PVC pipe, or a profile drawn in a sketch, instead. They go in the active component. New extrusions are Aluminum 6061-T6 unless given an alloy; others get their section's material. The profiles from extrusionProfiles have a part number, which the part gets, with its alloy and finish in the part's description.",
   params: {
     type: "object",
     properties: {
       profile: { type: "string", enum: ["t", "v"], description: "Slot type: t for T-slot, v for V-slot (default t)" },
-      series: { type: "string", enum: ["20", "30", "40"], description: "Cell size, mm (default 20)" },
-      columns: { type: "integer", minimum: 1, maximum: 4, description: "Cells along X (default 1)" },
-      rows: { type: "integer", minimum: 1, maximum: 4, description: "Cells along Y (default 1)" },
-      section: { description: "Another profile instead of profile, series, columns, rows and bore: the id of one from frameProfiles, or a whole one as frameProfile gives it" },
+      series: { type: "string", enum: Object.keys(SERIES), description: "Cell size, mm (default 20). 10 and 15 are 10 and 15 mm; 10in and 15in are the fractional (inch-based) 10 and 15 series, 1 and 1.5 in, such as 1010 and 1515, which are T-slot only and have no C-beam" },
+      columns: { type: "integer", minimum: 1, maximum: 4, description: "Cells along X (default 1, or 4 for a C-beam, which needs at least 3)" },
+      rows: { type: "integer", minimum: 1, maximum: 4, description: "Cells along Y (default 1). Not with cBeam" },
+      cBeam: { type: "boolean", description: "Make a C-beam, instead of giving rows: 2 cells high, with a channel in its +Y side between the first and last column (default false)" },
+      section: { description: "Another profile instead of profile, series, columns, rows, cBeam and bore: the id of one from extrusionProfiles or frameProfiles, or a whole one as frameProfile gives it" },
+      alloy: { type: "string", enum: Object.keys(ALLOYS).filter((a) => a !== "FRP"), description: "What an extrusion is made of (default 6005A-T61 for one from extrusionProfiles)" },
+      finish: { type: "string", enum: Object.keys(FINISHES), description: "An extrusion's finish (default anodized for one from extrusionProfiles)" },
+      color: { type: "string", description: "With finish anodized: silver (default), black, blue or a color code such as #2f6fde. With powder coat: a color code" },
       length: { type: "number", description: "Length, mm (default 100)" },
       bore: { type: "number", description: "Center bore diameter, mm; 0 for none (default: the series' own)" },
       reference: { type: "array", items: { type: "number" }, description: "The profile's point [x, y] that is placed, mm from its center (default [0, 0])" },
@@ -1470,7 +1644,7 @@ physcad.commands.register({
     const id = await physcad.features.add("extrusion", params);
     const { error } = await physcad.features.get(id);
     if (error) throw new Error(error);
-    await setMaterial(id, params);
+    await dress([id], params);
     await physcad.storage.set("last", params);
     return { id, ...(await groupNew([id], args)), ...params };
   }),
@@ -1509,6 +1683,13 @@ function pointsAt(entities, points) {
 // Draws the profile's outline, its channels' center points and its outer corners in a sketch, its reference point on the sketch's
 // origin or on each of the points given. The panel works out the curves (with build.js, which this script can't load).
 physcad.commands.register({
+  id: "extrusionPart",
+  title: "Extrusion Part Number",
+  description: "The part number and description that aluminumExtrusionGenerator would give an extrusion with these settings, as { number, description }, or null for one that gets none.",
+  params: { type: "object", description: "As aluminumExtrusionGenerator takes them" },
+  run: async (args) => partOf(checked(await withSection(args))),
+});
+physcad.commands.register({
   id: "extrusionSketch",
   title: "Aluminum Extrusion Sketch",
   description: "Used by the panel: draw an extrusion profile's curves, channel centers and outer corners in a new sketch (plane) or at points of an existing one (sketch, points).",
@@ -1525,7 +1706,7 @@ physcad.commands.register({
     },
   },
   run: (given) => inTurn(async () => {
-    const args = await withSection(given), params = checked(args), { profile, series, columns, rows, section } = params;
+    const args = await withSection(given), params = checked(args), { profile, cBeam, section } = params;
     const { curves = [], channels = [], corners = [], reference: [rx, ry] = [0, 0], plane = "XY", points = [] } = args;
     let id = args.sketch, targets = [[0, 0]];
     if (id) {
@@ -1534,7 +1715,7 @@ physcad.commands.register({
       targets = pointsAt(entities, points);
     } else {
       ({ id } = await physcad.commands.run("sketch.create", { plane }));
-      const name = `${section ? section.name : `${profile === "v" ? "V-slot" : "T-slot"} ${columns * series}x${rows * series}`} sketch`;
+      const name = `${section ? section.name.replace("T-slot extrusion", "T-slot") : `${profile === "v" ? "V-slot" : "T-slot"}${cBeam ? " C-beam" : ""} ${sizeName(params)}`} sketch`;
       await physcad.commands.run("feature.rename", { id, name });
     }
     if (curves.length) {

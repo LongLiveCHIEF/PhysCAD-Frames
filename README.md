@@ -1,10 +1,9 @@
 # Frames
 
-A PhysCAD plugin that makes T-slot or V-slot aluminum extrusions: 20, 30 or 40 mm series, 1 to 4 cells each way,
-any length up to 6000 mm, with an optional center bore. It also makes [standard steel tube and pipe and PVC pipe](#tube-and-pipe),
+A PhysCAD plugin that makes aluminum extrusions: [80/20's T-slot profiles](#extrusion-options), fractional and metric, MakerBeam, V-slot and C-beam, any length up to 6000 mm,
+each with its part number, material and finish. It also makes [standard steel tube and pipe and PVC pipe](#tube-and-pipe),
 and frames of [any profile you draw in a sketch](#a-profile-from-a-sketch).
-Each one is a single timeline feature; [click it to edit it](#changing-extrusions). New extrusions are given the material
-Aluminum 6061-T6; editing one keeps whatever material it has by then, unless you choose another for a profile from a sketch.
+Each one is a single timeline feature; [click it to edit it](#changing-extrusions).
 
 ![Two extrusions jointed to a plate: one standing on its corner, one lying flat along its edge](docs/jointed-extrusions.png)
 
@@ -19,6 +18,42 @@ when nothing is picked to place on or the panel is closed.
 - A body on a curved face can't be previewed, but Create works there.
 - The preview is a body called *Preview* in the document: don't save while it shows, or it is saved too (opening the
   panel again removes it).
+
+## Extrusion options
+
+For an *Aluminum extrusion*, these set the profile. T-slot ones are the 115 profiles in 80/20's Catalog 26, so only what is really made can be chosen. An option that doesn't go with the
+others can still be picked: its list says what else changes, as in **3 (lite)**.
+
+- *Slot*: **T-slot** or **V-slot**.
+- *Category*: **Fractional** (inches) or **Metric**, for T-slot. V-slot is all metric.
+- *Dimensions*: width x height. The metric T-slots have MakerBeam (10x10) and MakerBeam XL (15x15) too. V-slot has 20x20, 20x40, 20x60, 20x80, 40x40 and the 40x80 C-beam.
+- *Weight*: **Standard**, **Lite** or **Ultra lite**.
+- *Surface*: **Grooved** or **Smooth**, for fractional ones.
+- *Open faces*: how many faces have slots.
+- *Profile corner*: **Square**, **Quarter round** or a **45° cut**.
+- *Center bore*: for V-slot and MakerBeam only. It starts at the usual size.
+
+Rows with nothing to choose aren't shown.
+
+These set what it's made of, and don't change its shape:
+
+- *Material*: aluminum **6005A-T61** (where T-slot starts), **6063-T6**, **6063-T5** (where V-slot starts) or **6061-T6**. **FRP** is only for 1.5x1.5 in, as 1515FRP-Black. The ones PhysCAD
+  doesn't have are added to the document as custom materials. 80/20's catalog gives 6063-T6 for all its aluminum profiles.
+- *Finish*: **Anodized** in silver, black, blue or a color code; **Powder coat** in a color code; **Brushed** or **Polished**, which look like stainless steel. A color code is like #2f6fde.
+
+### Part numbers
+
+The panel shows the part number, and the body gets it with a description, for PhysCAD's bill of materials and drawings.
+
+- T-slot ones have 80/20's number, such as 1503-LS. Black anodized ones have the number of the black one: 1515-Black, or 1501-Black-FB for those only sold black cut to length.
+- 80/20 has no numbers for other alloys, colors and finishes, so those are only in the description: *80/20 T-slot extrusion 1.5x1.5 in, lite, grooved, 1 open, 6063-T5, #ff8800 powder coat*.
+- V-slot, C-beam and MakerBeam ones get a code that says what they are, such as V-SLOT-2040-BLACK. It isn't a maker's number.
+- PhysCAD's bill of materials counts bodies with the same part number as one row, even when their lengths differ: it shows the first one's name and their average mass. The bodies' own names have each length.
+
+### Extrusions made before
+
+Extrusions made with the series, columns and rows of earlier versions stay as they are: *Dimensions* says **(as in this frame)**, and *Material* and *Finish* say **As it is now** until you choose another.
+Commands can still make those: see `aluminumExtrusionGenerator`.
 
 ## Tube and pipe
 
@@ -95,7 +130,7 @@ cut to meet, and the preview shows it.
 | Corner type | Where two frames meet |
 | --- | --- |
 | **Butt** | The one higher in the list runs through, with a square end, until it covers the other. The lower one is cut flat against its side |
-| **Coped butt** | The same, but the lower one is cut to fit round the higher one's outline, such as a pipe against a pipe. It doesn't go into the slots of a T-slot or V-slot |
+| **Coped butt** | The same, but the lower one is cut to fit round the higher one's outline, such as a pipe against a pipe. It doesn't go into the slots of a T-slot or V-slot, but does go into the channel of a C-beam |
 | **Miter** | Both are cut at half the angle between them, measured from the higher one, starting at the outer corner |
 | **None** | They keep the length they were given |
 
@@ -239,7 +274,25 @@ things on, and so are the profile's four outer corners, the corners of the box a
 
 Slot dimensions are nominal (the `SERIES` table in src/build.js). Makers differ slightly: check them
 against your supplier's drawing before relying on a fit. The V-slot opening is only a scaled guess for
-the 30 and 40 series; many "4040 V-slot" parts are really the 20 series with 2 columns and 2 rows.
+all but the 20 series.
+
+80/20's T-slot profiles follow the drawings in [Catalog 26](https://catalogs.8020.net/80-20-Catalog-26/3-16/), pages 3-14 to 3-103. What has no size there, such as thin walls, outer corners, inner cavities and grooves, is
+measured off the drawings. They are simplified: flat sides without the slight slope towards the slots (the drop lock), sharp inner corners, round bores without their notches, and no grooves on rounded or cut corners.
+A test compares them with the catalog's weights: they are within 3.5% under and 8% over, and the 45 series up to 11.5% over, mostly because of the round bores.
+
+The rest are built from cells, and so are extrusions made before:
+
+| Series | Follows |
+| --- | --- |
+| 10 | [MakerBeam's drawing](https://www.makerbeam.com/blogs/makerbeam/specifications-makerbeam-and-openbeam/) of MakerBeam. The width behind the lips is measured off it |
+| 15 | MakerBeam's drawing of MakerBeamXL, without its four corner holes and the step in its slots |
+| 25 | [Elega's drawing](https://www.elega.lt/en/square-aluminium-profile-slot6-25x25-mm) of a 25x25 profile with a 6 mm slot. The slot's depth, the width behind the lips and the corner radius are measured off it |
+| 45 | [Bosch Rexroth's drawing](https://docs.rs-online.com/8ee6/0900766b816ca1cb.pdf) of 45x45 with a 10 mm slot (the heavy one). Its web has no size there, so that is a guess |
+| 10 fractional | [80/20's drawing](https://assets.rs-online.com/v1691207229/Datasheets/4f46794a2dd82157e98593622819e88e.pdf) of 1010-S, the one with smooth sides. The corner radius is read from the PDF's own outline |
+| 15 fractional | [80/20's drawing](https://assets.rs-online.com/v1691204144/Datasheets/08e3ca9585712804c11fb7dcbd9c158f.pdf) of 1515-S, in the same way |
+| C-beam | The layout of [OpenBuilds' drawing](https://github.com/eric-wieser/2.12-robot/tree/master/hardware/Third-party/Openbuilds/PDF%20Drawings) of its 80x40 C-Beam, with the 20 series' own slots and 4.2 mm bore: that drawing has 6.79 mm openings and 4.6 mm bores |
+
+C-beams of other series, or with 3 columns, are the same layout scaled.
 
 Tube and pipe are drawn at their nominal size and wall (PVC pipe to ASTM D1785 at its least wall), with these outside corner
 radii in wall thicknesses: AISC and A513, 2; EN 10219, 2 up to 6 mm, 2.5 up to 10 mm and 3 above; AS/NZS 1163, 2 up to 3 mm and 2.5 above.

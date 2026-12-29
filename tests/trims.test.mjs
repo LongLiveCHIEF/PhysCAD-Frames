@@ -326,3 +326,18 @@ test("trimming while trims are tried keeps nothing of the trial", async () => {
   await run("framesTrim", { items });
   for (const id of ids) assert.deepEqual([paramsOf(id).tried, paramsOf(id).cuts.length, span(paramsOf(id))], [undefined, 1, [80, 200]]);
 });
+
+test("a C-beam trims others by its own outline", async () => {
+  const size = { series: "20", columns: 4, cBeam: true }, id = await bar(), other = await crossbar(140, { section: undefined, profile: "t", bore: 0, ...size });
+  await trim(id, { by: [other] });
+  const [tool] = paramsOf(id).cuts[0].trim.tools;
+  assert.deepEqual(Object.fromEntries(Object.keys(size).map((k) => [k, tool[k]])), size);
+  assert.ok(!("rows" in tool));
+  const a = built(paramsOf(id)).solid, b = built(paramsOf(other)).solid;
+  // Nowhere in both.
+  let left = 0;
+  for (let x = -9.7; x < 10; x += 1.9) for (let y = -9.7; y < 10; y += 1.9) for (let z = 80.3; z < 200; z += 1.3) {
+    if (inside(a, [x, y, z])) { left++; assert.ok(!inside(b, [x, y, z]), `${[x, y, z]} is in both`); }
+  }
+  assert.ok(left > 0);
+});
