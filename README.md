@@ -157,8 +157,9 @@ or lines, and a length taken from an edge or line is set once: edit the extrusio
 
 ## Frame groups
 
-A group keeps frames together, such as the sides of one table, and they then move as one. **Frame groups**, the second toolbar button, opens
-a panel that lists every group with its frames, each with its profile and length, and the frames that are in no group.
+A group keeps frames together, such as the sides of one table, and they then move as one. **Frame groups**, in the menu that shows
+when you point at the **Frames** toolbar button (a second button in a PhysCAD without toolbar menus), opens a panel that lists every group with its frames,
+each with its profile and length, and the frames that are in no group.
 
 - To make one, select two or more frames in the model (Ctrl-click for more than one) and press **Group**. Or choose
   *Frame group* in the Frames panel before **Create**: **New group** puts everything that Create makes in one group, under the name you give it, and choosing
