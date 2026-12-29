@@ -206,7 +206,10 @@ declare namespace PhysCAD {
     };
     ui: {
       /** A button in the top bar for one of its commands ("ui" permission). `icon`: an .svg in the package (default: the plugin's icon). */
-      addToolbarButton(b: { command: string; tip?: string; icon?: string; iconDark?: string }): Promise<{ command: string }>;
+      addToolbarButton(b: { command: string; tip?: string; icon?: string; iconDark?: string;
+        items?: { command: string; label?: string; icon?: string; iconDark?: string }[] }): Promise<{ command: string }>;
+      /** True if addToolbarButton supports a hover menu. Absent on older hosts. */
+      readonly supportsToolbarItems?: true;
       /** Open one of plugin.json's "ui" panels ("ui" permission). */
       openPanel(id: string): Promise<true>;
       closePanel(id: string): Promise<true>;
