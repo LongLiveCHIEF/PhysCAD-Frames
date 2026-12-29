@@ -15,9 +15,9 @@ mise install
 - src/build.js: the geometry. src/main.js: the commands, input checks and the format of a profile (`section`).
 - src/profiles.json: the standard tube and pipe sizes; main.js says how it's laid out. Tests: `node --test`.
 - src/sketch.js: reads a profile out of a sketch. tests/basic.physcad: a document whose sketches the tests use.
-- src/panels/: panel.html / panel.js, the panel, and groups.html / groups.js, the Frame groups panel. A page names its scripts
+- src/panels/: panel.html / panel.js, the panel, groups.html / groups.js, the Frame groups panel, and trim.html / trim.js, the Trim frames panel. A page names its scripts
   relative to its own folder; everything else, such as `physcad.plugin.file()` and icons, is relative to plugin.json's.
-- src/icons/: the plugin's icon and the Frame groups button's.
+- src/icons/: the plugin's icon and those of the Frame groups and Trim frames menu items.
 - physcad-plugin.d.ts: the plugin API's types. The scripts in src/ point at it
   (such as `/// <reference path="../physcad-plugin.d.ts" />`), and jsconfig.json tells the editor about them,
   so VS Code (or another editor that reads jsconfig.json) offers `physcad.` and its docs as you type.

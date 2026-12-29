@@ -16,7 +16,8 @@ import { parseArgs } from "node:util";
 const FILES = [
   "plugin.json", "src/main.js", "src/build.js", "src/sketch.js", "src/profiles.json",
   "src/panels/panel.html", "src/panels/panel.js", "src/panels/groups.html", "src/panels/groups.js",
-  "src/icons/icon.svg", "src/icons/groups.svg"
+  "src/panels/trim.html", "src/panels/trim.js",
+  "src/icons/icon.svg", "src/icons/groups.svg", "src/icons/trim.svg"
 ];
 const NOTES = "dist/release-notes.md";
 const packageName = (version) => `frames-${version}.physcadplugin`;

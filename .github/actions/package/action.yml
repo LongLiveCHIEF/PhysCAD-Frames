@@ -21,5 +21,8 @@ runs:
           src/panels/panel.js
           src/panels/groups.html
           src/panels/groups.js
+          src/panels/trim.html
+          src/panels/trim.js
           src/icons/icon.svg
           src/icons/groups.svg
+          src/icons/trim.svg

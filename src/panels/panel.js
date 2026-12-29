@@ -618,7 +618,7 @@ async function load(group, id) {
   placingFor = null;
   picking = true;
   for (const [p, about, params, placed] of found) {
-    const { length, along, reference: at = [0, 0], poses, placed: _, corners, trims, ...rest } = params, key = keyOf(p);
+    const { length, along, reference: at = [0, 0], poses, placed: _, corners, trims, cuts, ...rest } = params, key = keyOf(p);
     const orient = { direction: placed?.direction ?? "out", turn: placed?.turn ?? 0, along, reference: { at }, shape: rest, length, lengthFrom: placed?.matchLength ? "picked" : "set" };
     geometry.push(p);
     names.set(key, about);

@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+<head><style>
+  .hint { margin: 2px 12px 6px; }
+  [hidden] { display: none !important; }
+  #mode { display: flex; margin: 8px 12px; }
+  #mode button { flex: 1; }
+  .field { margin: 8px 12px; padding: 5px 8px 6px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); border-radius: 4px; cursor: pointer; }
+  .field.picking { border-color: #4f9cff; background: color-mix(in srgb, #4f9cff 14%, transparent); }
+  .field .field { margin: 2px 0 6px 16px; background: color-mix(in srgb, currentColor 4%, transparent); }
+  .field .field.picking { background: color-mix(in srgb, #4f9cff 20%, transparent); }
+  .field > small { display: block; }
+  .field p { margin: 3px 0 0; opacity: .7; }
+  #target { display: flex; align-items: center; gap: 6px; margin: 8px 12px; }
+  #target .field { flex: 1; min-width: 0; margin: 0; }
+  #opposite[aria-pressed=true] { color: #4f9cff; box-shadow: inset 0 0 0 1px #4f9cff; }
+  label { display: flex; align-items: center; gap: 6px; margin: 8px 12px; }
+  ul { margin: 0; padding: 0; list-style: none; }
+  .row { display: flex; align-items: center; gap: 2px; min-height: 24px; }
+  .row .item { flex: 1; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+  .row button { padding: 0 6px; border: 0; background: none; box-shadow: none; }
+  small { opacity: .6; }
+  #made { margin: 10px 12px; }
+  h3 { margin: 0 0 2px; font-size: inherit; font-weight: 600; }
+</style></head>
+<body>
+  <pc-segmented id="mode" value="groups"><button value="groups" title="Frames trim each other: each group trims those after it">Ordered groups</button><button value="face" title="Trim frames to a face, an edge or a plane">Face</button></pc-segmented>
+  <div id="byGroups">
+    <div class="field" id="groupsField"><small>Frame groups</small><p id="noGroups">Click the frame that trims the others first</p><ul id="groups" aria-label="Frame groups, the first trims the others"></ul></div>
+  </div>
+  <div id="toFace" hidden>
+    <div class="field" id="partsField"><small>Frames to trim</small><p id="noParts">Click one or more frames</p><ul id="parts" aria-label="Frames to trim"></ul></div>
+    <div id="target">
+      <div class="field" id="faceField"><small>Face to trim to</small><p id="noFace">Click a flat face, a straight edge or a plane</p><ul id="face" aria-label="Face to trim to"></ul></div>
+      <button id="opposite" aria-pressed="false" aria-label="Opposite side" title="Opposite side: keep what is on the other side of it">&#8693;</button>
+    </div>
+    <label id="boundsRow" title="Only trim frames that this face goes all the way through"><input type="checkbox" id="bounds"> Trim to face boundaries</label>
+  </div>
+  <p class="hint note" id="hint" aria-live="polite"></p>
+  <div id="made" hidden><h3>Trims these frames have</h3><ul id="saved" aria-label="Trims these frames have"></ul></div>
+  <div class="actions"><button id="refresh" title="Trim every trimmed frame again to where the frames, faces, edges and planes are now">Refresh</button><button id="cancel">Cancel</button><button class="primary" id="trim">Trim</button></div>
+  <script src="trim.js"></script>
+</body>
+</html>

@@ -182,6 +182,50 @@ Double-clicking the row opens PhysCAD's own editor for what the group holds, whi
 
 The plugin needs the permission to change the view and the selection for the folder and for **Select**.
 
+## Trimming frames
+
+**Trim frames**, the third item in the menu of the **Frames** toolbar button, cuts single frames by each other, or to a face, an edge or a plane. It works like
+Onshape's Frame trim. A frame of a group is trimmed by itself: the rest of the group stays as it is.
+
+The highlighted field takes what you click in the model; click another field to pick with that. The panel opens with the type of trim used last. Press **Trim** to
+keep the result, as one step for Undo; **Cancel** drops it.
+
+### Ordered groups
+
+Frames trim each other by their real shape, slots included. Click the frame that stays whole first, then the ones it trims: every frame clicked is a new group, and each
+group trims all groups after it.
+
+- Click a group to open it and add more frames to it. Frames of one group don't trim each other, and a frame can only be in one group.
+- **↑** moves a group up, so that it trims the one that was above it. **×** takes a group or a frame away.
+- Of each frame, only the biggest piece stays. If the biggest pieces are equal, the frame can't be trimmed.
+- A frame that none of the groups before it reach stays as it is, and the list says so.
+
+### Face
+
+1. **Frames to trim**: click one or more frames.
+2. **Face to trim to**: click a flat face, a straight edge or a plane. It's one at a time: the next one takes its place. For a face or edge of another frame, click
+   this field first; anything that isn't a frame goes here by itself. Where a sketch covers a face, clicking the sketch's area picks the face it's drawn on.
+
+| Trim to | The frame is cut | What stays |
+| --- | --- | --- |
+| A flat face | Along the face's plane, as if it went on in all directions | The side the face looks at |
+| An origin plane or construction plane | Along that plane | The side the plane looks at |
+| A straight edge | Along the plane through the edge that is most square to the frame | The longer side |
+
+- **⇵** (*Opposite side*) keeps the other side instead.
+- **Trim to face boundaries** only trims frames that the face itself goes all the way through.
+- Frames are only cut, never extended.
+
+### Both
+
+- The trims that the listed frames already have show at the bottom, to flip or take off. Then press **Trim**.
+- The model shows all listed frames as they will be. Nothing is kept until you press **Trim**: closing the panel puts them back.
+- A frame can't be trimmed to curved faces or edges, to itself, or to something that runs along it.
+- Trims follow what they were made to whenever you change frames with this plugin. After moving things with PhysCAD's own tools, press **Refresh**. If what a frame
+  was trimmed to is deleted, the trim stays where it was.
+- As with corners, a frame that was moved with PhysCAD's own tools is trimmed as if it were still where the plugin placed it.
+- The **Frames** panel closes when this one opens, and the other way round.
+
 ## Drawing a sketch
 
 <img src="docs/panel-sketch.png" width="360" alt="The panel set to draw a sketch"> <img src="docs/sketch.png" width="360" alt="A V-slot 40x20 profile drawn as a sketch">
