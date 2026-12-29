@@ -4,6 +4,19 @@ Changes to Frames, newest version first. Versions follow
 [Semantic Versioning](https://semver.org) and commits follow
 [Conventional Commits](https://www.conventionalcommits.org), in the layout Commitizen uses.
 
+## [0.9.0](https://github.com/LongLiveCHIEF/PhysCAD-Frames/compare/v0.8.0...v0.9.0) (2026-12-29)
+
+### Feat
+
+* group the toolbar buttons in one menu ([79413e9](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/79413e917b4e5647a74c22d43f5759b641e87aa2))
+* join frames with butt, coped butt and miter corners ([23535d6](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/23535d685741a081f9ac761a742ea8ad6f5dddd9))
+* trim frames by each other, or to a face, edge or plane ([29a5a23](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/29a5a233b280a6614a413030547e76167e99c39b)), closes [#25](https://github.com/LongLiveCHIEF/PhysCAD-Frames/issues/25)
+
+### Fix
+
+* pick the face to trim to with one click, and preview all frames ([be8717d](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/be8717d203fc6047eb95ce02678d7dfff3bb6dc0))
+* say what Trim to face boundaries does in a tooltip ([b8041c5](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/b8041c5eb97e17118c8bf03dd89b25e5dd939985))
+
 ## [0.8.0](https://github.com/LongLiveCHIEF/PhysCAD-Frames/compare/v0.7.0...v0.8.0) (2026-12-28)
 
 ### Feat
