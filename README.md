@@ -5,7 +5,7 @@ each with its part number, material and finish. It also makes [standard steel tu
 and frames of [any profile you draw in a sketch](#a-profile-from-a-sketch).
 Each one is a single timeline feature; [click it to edit it](#changing-extrusions).
 
-![Two extrusions jointed to a plate: one standing on its corner, one lying flat along its edge](docs/jointed-extrusions.png)
+![A table made of 40 mm T-slot extrusions in PhysCAD, with one of its rails open in the Frames panel](assets/listing-screenshot.png)
 
 ## The preview
 
@@ -35,11 +35,17 @@ others can still be picked: its list says what else changes, as in **3 (lite)**.
 
 Rows with nothing to choose aren't shown.
 
+<img src="docs/panel-options.png" width="360" alt="The panel set to a fractional 1.5x1.5 in T-slot extrusion, with its part number 1515 under the options">
+
 These set what it's made of, and don't change its shape:
 
 - *Material*: aluminum **6005A-T61** (where T-slot starts), **6063-T6**, **6063-T5** (where V-slot starts) or **6061-T6**. **FRP** is only for 1.5x1.5 in, as 1515FRP-Black. The ones PhysCAD
   doesn't have are added to the document as custom materials. 80/20's catalog gives 6063-T6 for all its aluminum profiles.
 - *Finish*: **Anodized** in silver, black, blue or a color code; **Powder coat** in a color code; **Brushed** or **Polished**, which look like stainless steel. A color code is like #2f6fde.
+
+![Seven profiles in a row, in different finishes](docs/profiles.png)
+
+From left to right: 1010 in silver, 1503 in orange powder coat, 40-4094 in blue, 1517-LS in red powder coat, 40-4080 polished, V-slot 20x40 brushed and a C-beam in black.
 
 ### Part numbers
 
@@ -71,6 +77,8 @@ one is. The measurements start as you last used them.
 New steel ones are given the material Steel 1018, the nearest PhysCAD has to structural steel, and PVC ones PVC. A body
 keeps the whole profile it was made from, so it doesn't change if the lists do. Everything below works the same for all profiles.
 
+<img src="docs/tubes.png" width="600" alt="Square, rectangular and round steel tube, and a PVC pipe">
+
 ## A profile from a sketch
 
 To make frames of a profile that isn't listed, draw it in a sketch of the document, then:
@@ -95,6 +103,8 @@ changes the frame's material too.
 New bodies go in the active component.
 
 <img src="docs/panel-body.png" width="360" alt="The panel set to run a body along each of two picked sketch lines, listed under Geometry">
+
+![Two extrusions jointed to a plate: one standing on its corner, one lying flat along its edge](docs/jointed-extrusions.png)
 
 **Place on: Origin** puts the reference point on the origin. *Generate along* chooses the plane the profile is on, and the
 length runs straight out of it: **XY** along +Z, **XZ** along −Y or **YZ** along +X.
@@ -133,6 +143,10 @@ cut to meet, and the preview shows it.
 | **Coped butt** | The same, but the lower one is cut to fit round the higher one's outline, such as a pipe against a pipe. It doesn't go into the slots of a T-slot or V-slot, but does go into the channel of a C-beam |
 | **Miter** | Both are cut at half the angle between them, measured from the higher one, starting at the outer corner |
 | **None** | They keep the length they were given |
+
+![Three corners, each of two frames](docs/corners.png)
+
+From left to right: **Miter**, **Butt**, and **Coped butt** with round tube.
 
 - To change which one is higher, drag an item of the list up or down, or press Alt with the up or down arrow key on it.
 - A frame that ends partway along another stops against it, whichever is higher and also with **Miter**. Two that cross, with no end there, aren't joined.
@@ -196,6 +210,8 @@ A group keeps frames together, such as the sides of one table, and they then mov
 when you point at the **Frames** toolbar button (a second button in a PhysCAD without toolbar menus), opens a panel that lists every group with its frames,
 each with its profile and length, and the frames that are in no group.
 
+<img src="docs/panel-groups.png" width="360" alt="The Frame groups panel with a group called Table and its frames">
+
 - To make one, select two or more frames in the model (Ctrl-click for more than one) and press **Group**. Or choose
   *Frame group* in the Frames panel before **Create**: **New group** puts everything that Create makes in one group, under the name you give it, and choosing
   an existing group lists its frames, to change them or add to them.
@@ -230,6 +246,12 @@ keep the result, as one step for Undo; **Cancel** drops it.
 Frames trim each other by their real shape, slots included. Click the frame that stays whole first, then the ones it trims: every frame clicked is a new group, and each
 group trims all groups after it.
 
+<img src="docs/trim-before.png" width="360" alt="A brace running through a post and a rail"> <img src="docs/trim-after.png" width="360" alt="The same brace, trimmed to fit between them">
+
+<img src="docs/panel-trim.png" width="360" alt="The Trim frames panel with the post, the rail and then the brace as ordered groups">
+
+Here the post comes first, then the rail and then the brace. The rail only touches the post, so it's **not trimmed**.
+
 - Click a group to open it and add more frames to it. Frames of one group don't trim each other, and a frame can only be in one group.
 - **↑** moves a group up, so that it trims the one that was above it. **×** takes a group or a frame away.
 - Of each frame, only the biggest piece stays. If the biggest pieces are equal, the frame can't be trimmed.
@@ -263,7 +285,7 @@ group trims all groups after it.
 
 ## Drawing a sketch
 
-<img src="docs/panel-sketch.png" width="360" alt="The panel set to draw a sketch"> <img src="docs/sketch.png" width="360" alt="A V-slot 40x20 profile drawn as a sketch">
+<img src="docs/panel-sketch.png" width="360" alt="The panel set to draw a sketch"> <img src="docs/sketch.png" width="360" alt="A V-slot 20x40 profile drawn as a sketch">
 
 **Create as: Sketch** draws the profile in a new sketch, or on points picked in an existing one, by the same
 reference point. For a new sketch, *Generate along* chooses its plane: **XY**, **XZ**, **YZ**, or **Picked** for a flat face
