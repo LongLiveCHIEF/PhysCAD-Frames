@@ -497,8 +497,8 @@ function joinAll(members, type) {
   }));
 }
 
-/** A frame's settings without where it is and what its corners make of it. */
-const plainOwn = ({ poses, placed, corners, trims, ...own }) => own;
+/** A frame's settings without where it is, what its corners make of it and what it's trimmed to. */
+const plainOwn = ({ poses, placed, corners, trims, cuts, ...own }) => own;
 const withCorners = (own, corners, trims) => ({ ...own, ...(corners ? { corners } : {}), ...(trims.length ? { trims } : {}) });
 const newSet = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const notTrimmed = (n) => physcad.ui.toast(physcad.tx("{0} of the frames couldn't be cut for their corners, so they're as long as they were set", n), "warning");
@@ -537,6 +537,7 @@ function compact(params) {
   const slim = (own) => ({
     ...own, ...(own.section ? { section: index(own.section) } : {}),
     ...(own.trims ? { trims: own.trims.map((t) => (t.cope ? { ...t, cope: { ...t.cope, loop: index(t.cope.loop) } } : t)) } : {}),
+    ...(own.cuts ? { cuts: own.cuts.map((c) => (c.trim?.tools ? { ...c, trim: { ...c.trim, tools: c.trim.tools.map((t) => (t.loop ? { ...t, loop: index(t.loop) } : t)) } } : c)) } : {}),
   });
   const poses = params.poses?.map((p) => (p.shape ? { ...p, shape: slim(p.shape) } : slim(p)));
   return { ...params, ...(poses ? { poses } : {}), ...(shared.length ? { shared } : {}) };
@@ -625,17 +626,16 @@ async function changeFrame(params, args) {
   // Without anything new to place it on, it stays where it is.
   const stays = Object.fromEntries(["poses", "placed", "corners"].filter((k) => old[k]).map((k) => [k, old[k]]));
   if (!picks) {
-    const kept = { ...params, ...stays };
-    await physcad.features.update(id, kept);
+    const cuts = old.cuts && await recut(old.cuts, { ...params, trims: old.trims }, await poseNow(id, features), features, id), kept = await updateCut(id, withCuts({ ...params, ...stays }, cuts));
     if (newMaterial(params, old)) await setMaterial(id, params);
     return kept;
   }
   const { target, own: placed } = await onlyPlace(params, args), joint = jointOf(features, id), pose = poseOn(target);
-  const own = withCorners(placed, old.corners, []);
+  const own = withCuts(withCorners(placed, old.corners, []), await recut(old.cuts, placed, pose, features, id));
   const back = [];
   const move = async (group) => { // group: where the first group it's in is in the timeline
     back.push(() => physcad.features.update(id, old));
-    await physcad.features.update(id, target.b ? own : { ...own, poses: [pose] });
+    await updateCut(id, target.b ? own : { ...own, poses: [pose] });
     const { error } = await physcad.features.get(id);
     if (error) throw new Error(error);
     const at = (f) => features.findIndex((x) => x.id === f), on = target.b && (target.b.face ?? target.b.edge).body;
@@ -669,6 +669,320 @@ async function changeFrame(params, args) {
   if (newMaterial(params, old)) await setMaterial(id, params);
   return own;
 }
+
+// ---- Trims, which work as those of Onshape's Frame trim do: frames are trimmed by other frames, or to a face. They only take away. A frame keeps
+// them as `cuts`, apart from what its corners make of it (`trims`), as those are worked out again without asking. Each is one of
+//   { by, trim }: the frames, by id, whose shape is taken out of it; of what's left only the biggest piece stays
+//   { target, flip, bounds, seen, trim }: cut off along what was picked
+//     target  { type: "face", body, face }, { type: "edge", body, edge } or { type: "plane", plane }, an origin plane or a construction plane's id
+//     flip    true: the side behind the face or plane stays, instead of the one it faces. Of an edge, which has no sides: the shorter one instead of the longer
+//     bounds  true: only if the face itself goes all the way through the frame; otherwise it's as if it went on in all directions
+//     seen    where the target was when last looked at: { at, normal, around? }, or { at, dir } for an edge. It's used while the target can't be found
+// trim is what build.js cuts: { tools, on } by frames (see carved() there; on: where this frame was then), otherwise as in `trims`; null: nothing now.
+// PhysCAD doesn't say when something moves, so they're brought up to date whenever frames are changed here, or with frameTrimsRefresh.
+const TARGETS = { face: ["body", "face"], edge: ["body", "edge"], plane: ["plane"] };
+function checkedTarget(target) {
+  const keys = Object.hasOwn(TARGETS, target?.type ?? "") && TARGETS[target.type];
+  if (!keys || !keys.every((k) => typeof target[k] === "string" && target[k])) throw new Error(physcad.tx("Frames can be trimmed to a flat face, a straight edge or a plane"));
+  return { type: target.type, ...Object.fromEntries(keys.map((k) => [k, target[k]])) };
+}
+const cutKey = ({ by, target }) => JSON.stringify(by ? [...by].sort() : ["type", "body", "face", "edge", "plane"].map((k) => target[k] ?? null));
+const finely = (v) => v.map((c) => Math.round(c * 1e6) / 1e6 + 0);
+/** Where a target is now, as `seen`. Finding a construction plane takes a change to the document, which is taken away again: only for commands that change it. */
+async function seeTarget({ type, body, face, edge, plane }, bounds) {
+  if (type === "plane") {
+    if (PLANES[plane]) return { at: [0, 0, 0], normal: PLANES[plane][1] };
+    const { origin, normal } = await planeFrame({ type: "plane", plane }, (id) => physcad.commands.run("timeline.delete", { id }));
+    return { at: finely(origin), normal: finely(normal) };
+  }
+  const { faces, edges } = await physcad.commands.run("inspect.body", { body });
+  const found = type === "face" ? faces.find((f) => f.name === face) : edges.find((e) => e.key === edge);
+  if (!found) throw new Error(physcad.tx("Something picked isn't in the model any more: pick it again"));
+  if (type === "face") {
+    if (found.surface !== "plane") throw new Error(physcad.tx("Frames can't be trimmed to a curved face: pick a flat one"));
+    const seen = { at: finely(found.centroid), normal: finely(found.normal) };
+    if (!bounds) return seen;
+    const around = []; // the face's edges, as short straight pieces
+    for (const e of edges.filter((x) => x.faces?.includes(face))) {
+      const points = e.curve === "line" ? e.endpoints : (await physcad.commands.run("inspect.edgePoints", { body, edge: e.key, count: 24 })).points.map((p) => p.point);
+      points.slice(1).forEach((p, i) => around.push([points[i], p].map((q) => q.map((v) => Math.round(v * 1e3) / 1e3))));
+    }
+    return { ...seen, around };
+  }
+  if (found.curve !== "line") throw new Error(physcad.tx("Frames can't be trimmed to a curved edge: pick a straight one"));
+  return { at: finely(found.midpoint), dir: finely(unit(minus(found.endpoints[1], found.endpoints[0]))) };
+}
+const WHY = {
+  along: () => physcad.tx("it runs along that"),
+  clear: () => physcad.tx("that doesn't reach it"),
+  all: () => physcad.tx("nothing of it would be left"),
+  bounds: () => physcad.tx("the face doesn't go all the way through it"),
+};
+/** Whether a face covers all of where a frame goes through its plane. */
+function covers(f, { at, normal, around }) {
+  const u = unit(cross(normal, Math.abs(normal[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0])), v = cross(normal, u), flat = (p) => [dot(minus(p, at), u), dot(minus(p, at), v)];
+  const inLoop = ([x, y], pieces) => pieces.filter(([a, b]) => (a[1] > y) !== (b[1] > y) && x < a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])).length % 2 === 1;
+  const face = around.map((piece) => piece.map(flat)), own = f.points.map(([x, y]) => {
+    // A hair inside the profile, so a face just as big as it covers it.
+    const p = plus(plus(f.o, f.x, (x - f.center[0]) * 0.999), f.y, (y - f.center[1]) * 0.999);
+    return flat(plus(p, f.z, dot(minus(at, p), normal) / dot(f.z, normal)));
+  });
+  const section = own.map((p, i) => [p, own[(i + 1) % own.length]]);
+  return own.every((p) => inLoop(p, face)) && !face.some(([a, b]) => inLoop([0, 1].map((k) => (a[k] + b[k]) / 2), section));
+}
+/** How far past its given length a frame goes at an end, by its corners. */
+const extra = (own, end) => { const all = (own.trims ?? []).filter((t) => t.end === end); return all.length ? Math.min(...all.map((t) => t.to)) : 0; };
+/** What a target cuts off a frame: { trim }, or { why } not. own: its settings. */
+function cutTo(f, own, { flip, bounds, seen }) {
+  const across = seen.normal ?? plus(f.z, seen.dir, -dot(f.z, seen.dir));
+  if (Math.abs(dot(across, f.z)) < (seen.normal ? 0.05 : 0.0025)) return { why: "along" }; // within 3 degrees of it
+  let keep = unit(across);
+  if (seen.dir && dot(minus(seen.at, f.o), keep) / dot(keep, f.z) > f.length / 2) keep = keep.map((v) => -v);
+  if (flip) keep = keep.map((v) => -v);
+  const normal = keep.map((v) => -v), end = dot(normal, f.z) > 0 ? "end" : "start", trim = planeTrim(f, end, { at: seen.at, normal });
+  if (!trim) return { why: "along" };
+  const nearest = 2 * trim.at[2] * (end === "end" ? 1 : -1) - trim.to; // where it first meets the frame's sides, from that end
+  if (nearest >= extra(own, end) - 1e-6) return { why: "clear" };
+  if (trim.to <= 1e-6 - f.length - extra(own, end === "end" ? "start" : "end")) return { why: "all" };
+  return bounds && seen.around && !covers(f, seen) ? { why: "bounds" } : { trim };
+}
+
+/** Where a frame's profile has its origin, at its start, and its axes. */
+const baseOf = (f) => ({ o: plus(plus(f.o, f.x, -f.center[0]), f.y, -f.center[1]), x: f.x, y: f.y, z: f.z });
+/** Whether the boxes round two frames, as long as they are now, share any space. */
+function overlap(a, b) {
+  const box = ({ f, own }) => {
+    const ends = ["start", "end"].map((end) => Math.min(extra(own, end), ...(own.cuts ?? []).flatMap(({ trim }) => (trim?.end === end ? [trim.to] : []))));
+    return { c: plus(f.o, f.z, (f.length + ends[1] - ends[0]) / 2), axes: [f.x, f.y, f.z], half: [...f.half, (f.length + ends[0] + ends[1]) / 2] };
+  };
+  const [p, q] = [box(a), box(b)], d = minus(q.c, p.c), axes = [...p.axes, ...q.axes, ...p.axes.flatMap((u) => q.axes.map((v) => cross(u, v)))];
+  const wide = ({ axes: own, half }, n) => own.reduce((sum, axis, i) => sum + half[i] * Math.abs(dot(axis, n)), 0);
+  return axes.filter((n) => Math.hypot(...n) > 1e-3).map(unit).every((n) => wide(p, n) + wide(q, n) - Math.abs(dot(d, n)) > 1e-3);
+}
+/** What other frames take out of a frame: { trim }, or { why } not. was: what they took before. */
+async function cutBy(id, f, own, by, features, was) {
+  const base = baseOf(f), tools = [], turned = (v) => [f.x, f.y, f.z].map((axis) => rounded(dot(axis, v)));
+  const seenFrom = ({ o, x, y, z }) => ({ x: turned(x), y: turned(y), z: turned(z), o: turned(minus(o, base.o)) });
+  for (const other of by) {
+    const params = features.find((x) => x.id === other)?.params, pose = params && await poseNow(other, features);
+    if (!pose) {
+      // Deleted, or it isn't known where it is: it stays where it was.
+      const old = was?.tools.find((t) => t.id === other), world = (v) => plus(plus(was.on.x.map((c) => c * v[0]), was.on.y, v[1]), was.on.z, v[2]);
+      if (old) tools.push({ ...old, ...seenFrom({ x: world(old.x), y: world(old.y), z: world(old.z), o: plus(was.on.o, world(old.o)) }) });
+      continue;
+    }
+    const g = jointFrame(params, pose);
+    if (!overlap({ f, own: { trims: own.trims } }, { f: g, own: params })) continue;
+    const { profile, series, columns, rows, section, length, trims = [], cuts = [] } = params;
+    const ends = [...trims.map(({ cope: _, ...t }) => t), ...cuts.flatMap(({ trim }) => (trim && !trim.tools ? [{ ...trim, cut: true }] : []))];
+    tools.push({ id: other, ...(section ? { loop: section.loops[0] } : { profile, series, columns, rows }), length, ...(ends.length ? { trims: ends } : {}), ...seenFrom(baseOf(g)) });
+  }
+  return tools.length ? { trim: { tools, on: base } } : { why: "clear" };
+}
+/** A frame's cuts, for what it is or will be. Without a pose they stay as they are. */
+async function recut(cuts, own, pose, features, id) {
+  if (!cuts?.length || !pose) return cuts;
+  const f = jointFrame(own, pose), made = [];
+  for (const c of cuts) made.push({ ...c, trim: (c.by ? await cutBy(id, f, own, c.by, features, c.trim) : cutTo(f, own, c)).trim ?? null });
+  return made;
+}
+const withCuts = ({ cuts: _, ...own }, cuts) => ({ ...own, ...(cuts?.length ? { cuts } : {}) });
+/** Changes a frame. If it can't be built with its cuts they're kept, but not made. Returns the settings it has then. */
+async function updateCut(id, params) {
+  await physcad.features.update(id, params);
+  if (!params.cuts?.some((c) => c.trim) || !(await physcad.features.get(id)).error) return params;
+  const uncut = withCuts(params, params.cuts.map((c) => ({ ...c, trim: null })));
+  await physcad.features.update(id, uncut);
+  await physcad.ui.toast(physcad.tx("A frame couldn't be trimmed as it was, so its trims are off for now"), "warning");
+  return uncut;
+}
+/** Whether two trims cut the same, but for rounding. */
+function sameTrim(a, b) {
+  if (!a || !b || !!a.tools !== !!b.tools) return a === b;
+  const alike = (p, q) => (typeof p === "number" && typeof q === "number" ? Math.abs(p - q) < 1e-5 : p && q && typeof p === "object" && typeof q === "object"
+    ? Object.keys({ ...p, ...q }).every((k) => alike(p[k], q[k])) : p === q);
+  if (a.tools) return alike(a.tools, b.tools);
+  return a.end === b.end && Math.abs(a.to - b.to) < 1e-5 && a.normal.every((v, i) => Math.abs(v - b.normal[i]) < 1e-6) && Math.abs(dot(minus(a.at, b.at), a.normal)) < 1e-5;
+}
+/** Brings every frame's cuts up to date with what they were made to. Returns the ids of those that changed. */
+async function refreshCuts() {
+  if (!(await physcad.features.list()).some((f) => f.params.cuts?.length)) return [];
+  const changed = new Set(), planes = new Map();
+  // A frame can be trimmed to another that is trimmed itself: again, until nothing changes.
+  for (let turn = 0; turn < 4; turn++) {
+    const { features } = await readDocument();
+    const own = (await physcad.features.list()).map((f) => f.id);
+    let any = false;
+    for (const { id, params } of features.filter((f) => f.params?.cuts?.length && own.includes(f.id))) {
+      const cuts = [];
+      for (const c of params.cuts) {
+        if (c.by) { cuts.push(c); continue; }
+        const key = c.target.type === "plane" && c.target.plane;
+        const seen = key && planes.has(key) ? planes.get(key) : await seeTarget(c.target, c.bounds).catch(() => null); // gone: it stays where it was
+        if (key) planes.set(key, seen);
+        cuts.push({ ...c, seen: seen ?? c.seen });
+      }
+      const next = await recut(cuts, params, await poseNow(id, features), features, id);
+      if (next.every((c, i) => sameTrim(c.trim, params.cuts[i].trim))) continue;
+      const made = await updateCut(id, withCuts(params, next));
+      if (made.cuts.every((c, i) => sameTrim(c.trim, params.cuts[i].trim))) continue; // it still can't be
+      any = true;
+      changed.add(id);
+    }
+    if (!any) break;
+  }
+  return [...changed];
+}
+
+/** The settings and place of a frame to trim. */
+async function toTrim(id, features) {
+  const params = features.find((f) => f.id === id)?.params, pose = params && await poseNow(id, features);
+  if (!params) throw new Error(physcad.tx("That extrusion isn't in the model any more"));
+  if (!pose) throw new Error(physcad.tx("A frame can't be trimmed here, as it isn't known just where it is: place it again in the Frames panel"));
+  return { params, f: jointFrame(params, pose) };
+}
+/** The frames given to trim another by, checked. */
+function checkedBy(by, id, features) {
+  if (!Array.isArray(by) || !by.length || new Set(by).size !== by.length || !by.every((x) => typeof x === "string")) throw new Error(physcad.tx("The frames to trim by must be a list of ids, each once"));
+  if (by.includes(id)) throw new Error(physcad.tx("A frame can't be trimmed by itself"));
+  return by;
+}
+/** The cuts asked for of a frame, checked. One it has already may be one that can't be made now. */
+async function newCuts({ id, cuts = [] }, features, preview) {
+  const { params, f } = await toTrim(id, features), made = [];
+  for (const given of cuts) {
+    const had = params.cuts?.find((c) => cutKey(c) === (given.by ? cutKey(given) : cutKey({ target: checkedTarget(given.target) })));
+    let cut, found;
+    if (given.by) {
+      const by = checkedBy(given.by, id, features);
+      if (!had && by.some((x) => !features.some((y) => y.id === x && y.params))) throw new Error(physcad.tx("That extrusion isn't in the model any more"));
+      cut = { by };
+      found = await cutBy(id, f, params, by, features, had?.trim);
+    } else {
+      const target = checkedTarget(given.target);
+      if (target.body && featureOf(target.body) === id) throw new Error(physcad.tx("A frame can't be trimmed to itself"));
+      const seen = preview && given.seen ? given.seen : await seeTarget(target, given.bounds).catch((e) => { if (given.seen) return given.seen; throw e; });
+      cut = { target, ...(given.flip ? { flip: true } : {}), ...(given.bounds ? { bounds: true } : {}), seen };
+      found = cutTo(f, params, cut);
+    }
+    if (made.some((c) => cutKey(c) === cutKey(cut))) continue;
+    if (!found.trim && !had) throw new Error(physcad.tx("A frame can't be trimmed there: {0}", WHY[found.why]()));
+    made.push({ ...cut, trim: found.trim ?? null });
+  }
+  return withCuts(params, made);
+}
+const CUTS = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: {
+      by: { type: "array", items: { type: "string" }, description: "Trim by these other frames (feature ids): their shape is taken out, and only the biggest piece that's left stays" },
+      target: { type: "object", description: "Or trim to this, as selection.get gives it: a flat face, a straight edge or a plane (XY, XZ, YZ or a construction plane's id)" },
+      flip: { type: "boolean", description: "With target: keep the other side. Without it, the side that the face or plane faces stays, and of an edge the longer one" },
+      bounds: { type: "boolean", description: "With target, a face: trim to the face's boundaries, so only if it goes all the way through the frame (default: as if it went on in all directions)" },
+      seen: { type: "object", description: "Used by the panel: where the target is" },
+    },
+  },
+};
+physcad.commands.register({
+  id: "framesTrim",
+  title: "Trim Frames",
+  description: "Trim single frames by other frames, or to flat faces, straight edges or planes, as one undo step. It only takes away: a frame that stops short isn't extended. cuts is every trim the frame is to have: one left out is taken off, and none takes all off. frameTrims lists those it has. For ordered groups, where each group trims those after it, give each frame every frame of the groups before its own in by.",
+  params: {
+    type: "object",
+    properties: {
+      items: { type: "array", items: { type: "object", properties: { id: { type: "string", description: "The frame's feature id" }, cuts: CUTS }, required: ["id", "cuts"] } },
+      preview: { type: "boolean", description: "Used by the panel: only show the first item, without keeping it" },
+    },
+    required: ["items"],
+    additionalProperties: false,
+  },
+  run: async ({ items, preview }) => {
+    const { features } = await readDocument();
+    if (preview) {
+      await physcad.features.update(items[0].id, await newCuts(items[0], features, true), { preview: true });
+      return { ids: [items[0].id] };
+    }
+    await physcad.features.endPreview();
+    const next = [];
+    for (const item of items) next.push(await newCuts(item, features)); // all from how they are now, and nothing is changed if one is wrong
+    const back = [];
+    try {
+      for (const [i, { id }] of items.entries()) {
+        const old = features.find((f) => f.id === id).params;
+        back.push(() => physcad.features.update(id, old));
+        await physcad.features.update(id, next[i]);
+        const { error } = await physcad.features.get(id);
+        if (error) throw new Error(error);
+      }
+    } catch (e) {
+      for (const undo of back.reverse()) await undo().catch(() => {});
+      throw e;
+    }
+    await refreshCuts(); // others may be trimmed to these
+    return { ids: items.map((item) => item.id) };
+  },
+});
+physcad.commands.register({
+  id: "frameTrims",
+  title: "Frame Trims",
+  description: "The trims of these frames, as framesTrim takes them: { id, name, cuts: [{ by } or { target, flip, bounds, seen }, each with text, state] }. state is ok, gone (what it was trimmed by or to was deleted: the trim stays where that was) or off (there's nothing to cut there now).",
+  params: { type: "object", properties: { ids: { type: "array", items: { type: "string" }, description: "Feature ids" } }, required: ["ids"], additionalProperties: false },
+  run: async ({ ids }) => {
+    const { features } = await readDocument(), frames = [];
+    for (const f of ids.map((id) => features.find((x) => x.id === id))) {
+      if (!f?.params) continue;
+      const cuts = [];
+      for (const { trim, ...cut } of f.params.cuts ?? []) {
+        const names = cut.by?.map((id) => features.find((x) => x.id === id)?.name), text = names ? names.every(Boolean) && names.join(", ") : await targetText(cut.target);
+        cuts.push({ ...cut, text: text || (names ? names.map((name) => name ?? physcad.tx("a deleted frame")).join(", ") : physcad.tx("Deleted {0}", cut.target.type)), state: !text ? "gone" : trim ? "ok" : "off" });
+      }
+      frames.push({ id: f.id, name: f.name, cuts });
+    }
+    return { frames };
+  },
+});
+/** What a target is called; null: it isn't in the model any more. */
+async function targetText(target) {
+  if (PLANES[target.plane]) return physcad.tx("{0} plane", target.plane);
+  if (target.type === "plane") return (await physcad.model.document()).timeline.find((f) => f.id === target.plane)?.name ?? null;
+  if (!(await seeTarget(target).catch(() => null))) return null;
+  const { name } = await physcad.commands.run("inspect.body", { body: target.body });
+  return target.type === "face" ? physcad.tx("Face \u00b7 {0}", name) : physcad.tx("Edge \u00b7 {0}", name);
+}
+physcad.commands.register({
+  id: "frameTrimAt",
+  title: "Where Frames Are Trimmed",
+  description: "Used by the panel: which of these frames would be trimmed by others (by) or to a target: { target, seen, text, fits: ids, misses: [{ id, why }] }.",
+  params: {
+    type: "object",
+    properties: {
+      ids: { type: "array", items: { type: "string" } }, by: { type: "array", items: { type: "string" } }, target: { type: "object" },
+      seen: { type: "object", description: "Where the target is, for a construction plane" }, flip: { type: "boolean" }, bounds: { type: "boolean" },
+    },
+    required: ["ids"],
+  },
+  run: async ({ ids, by, target: given, seen: known, flip, bounds }) => {
+    const { features } = await readDocument(), fits = [], misses = [], sort = (id, { trim, why }) => (trim ? fits.push(id) : misses.push({ id, why: WHY[why]() }));
+    if (by) {
+      for (const id of ids) { const { params, f } = await toTrim(id, features); sort(id, await cutBy(id, f, params, checkedBy(by, id, features), features)); }
+      return { fits, misses };
+    }
+    const target = checkedTarget(given), seen = target.type === "plane" && known ? known : await seeTarget(target, bounds);
+    for (const id of ids) {
+      const { params, f } = await toTrim(id, features);
+      if (target.body && featureOf(target.body) === id) misses.push({ id, why: physcad.tx("that is on it") });
+      else sort(id, cutTo(f, params, { flip, bounds, seen }));
+    }
+    return { target, seen, text: await targetText(target), fits, misses };
+  },
+});
+physcad.commands.register({
+  id: "frameTrimsRefresh",
+  title: "Refresh Frame Trims",
+  description: "Trim every trimmed frame again to where what it's trimmed by or to is now. PhysCAD doesn't do that by itself when something is moved.",
+  run: async () => { await physcad.features.endPreview(); return { ids: await refreshCuts() }; },
+});
 
 // ---- Previewing changes to several at once. PhysCAD previews a change to one feature at a time, so that one, `host`, shows the
 // others that change as bodies of its own, over what they are now. Its joint, if it has one, moves only its first body: that one's placed from there.
@@ -710,8 +1024,9 @@ async function previewFrames(host, items, { corner, order }) {
       if (!shapes.includes(one) && JSON.stringify(trims) !== JSON.stringify(paramsOf(one.id).trims ?? [])) shapes.push(one);
     }
   }
+  for (const s of shapes) if (paramsOf(s.id)?.cuts) s.own = withCuts(s.own, await recut(paramsOf(s.id).cuts, s.own, s.pose, features, s.id));
   const old = paramsOf(host), from = await poseNow(host, features), joint = jointOf(features, host);
-  const main = shapes.find((s) => s.id === host) ?? { own: withCorners(plainOwn(old), null, old.trims ?? []) }, others = shapes.filter((s) => s !== main);
+  const main = shapes.find((s) => s.id === host) ?? { own: withCuts(withCorners(plainOwn(old), null, old.trims ?? []), old.cuts) }, others = shapes.filter((s) => s !== main);
   const place = !main.moved || !main.pose ? null : !joint ? main.pose : from && within(from, main.pose);
   const extras = others.filter((s) => s.pose).map(({ own, pose }) => ({ ...pose, shape: own }));
   const poses = place || extras.length ? [place ?? old.poses?.[0] ?? HOME, ...extras] : old.poses;
@@ -760,6 +1075,7 @@ physcad.commands.register({
       }
       if (corner) sets.push({ type: corner, ids: order.map((k) => (typeof k === "number" ? made.get(k) : k)) });
       for (const { type, ids: joined } of sets) await joinFrames(joined, type);
+      await refreshCuts();
       if (group && ids.length) await changeGroup(group, { add: ids });
     } catch (e) {
       // New ones are made again when it's tried again.
@@ -900,9 +1216,13 @@ async function sketchFrame(plane) {
     if (faces.find((f) => f.name === plane.face)?.surface !== "plane") return null;
   }
   const on = plane.face ? { type: "face", face: plane, upright: true } : { type: "plane", plane };
-  const { results } = await physcad.commands.run("edit.applyOps", { ops: [{ op: "addFeature", feature: { type: "sketch", name: "Preview", plane: on } }] });
-  try { return (await physcad.commands.run("sketch.get", { sketch: results[0].id })).frame ?? null; }
-  finally { await physcad.commands.run("edit.undo", {}); }
+  return planeFrame(on, () => physcad.commands.run("edit.undo", {}));
+}
+/** The axes of a sketch made on something. `away` takes it away again, given its id. */
+async function planeFrame(on, away) {
+  const id = await addFeature({ type: "sketch", name: "Preview", plane: on });
+  try { return (await physcad.commands.run("sketch.get", { sketch: id })).frame ?? null; }
+  finally { await away(id); }
 }
 
 // A sketch is shown as a thin plate of its profile, half on each side of the sketch's plane.
@@ -1067,6 +1387,7 @@ physcad.commands.register({
       }
       const { corners } = (await physcad.features.get(args.id)).params ?? {}, changed = await changeFrame(params, args).finally(() => tidyTiles([], [args.id]));
       if (corners) for (const { type, ids } of setsOf([args.id], (await readDocument()).features)) await joinFrames(ids, type);
+      await refreshCuts();
       const { error } = await physcad.features.get(args.id);
       if (error) throw new Error(error);
       await physcad.storage.set("last", plainOwn(changed));
@@ -1390,6 +1711,12 @@ physcad.commands.register({
   },
 });
 physcad.commands.register({ id: "openGroups", title: "Frame Groups Panel", description: "Open the Frame groups panel.", run: () => physcad.ui.openPanel("groups") });
+physcad.commands.register({ id: "openTrim", title: "Trim Frames Panel", description: "Open the Trim frames panel.", run: () => physcad.ui.openPanel("trim") });
+// Both preview changes to frames and take what's picked, so only one of them is open at a time.
+physcad.events.on("panelOpened", ({ panel }) => {
+  const other = { panel: "trim", trim: "panel" }[panel];
+  if (other) physcad.ui.closePanel(other).catch(() => {});
+});
 physcad.commands.register({ id: "open", title: "Frames", description: "Open the Frames panel.", run: () => physcad.ui.openPanel("panel") });
 
 // One toolbar button: a click opens the Frames panel, and its menu has every panel. A PhysCAD without toolbar menus ignores
@@ -1397,15 +1724,18 @@ physcad.commands.register({ id: "open", title: "Frames", description: "Open the 
 // say what a tooltip would: shorten them once it does.
 const framesButton = { command: "open", tip: physcad.tx("Frames: generate frame assemblies from extruded profiles") };
 const groupsButton = { command: "openGroups", tip: physcad.tx("Frame groups: group frames and see what each group holds"), icon: "src/icons/groups.svg" };
+const trimButton = { command: "openTrim", tip: physcad.tx("Trim frames: cut frames by each other, or to a face, edge or plane"), icon: "src/icons/trim.svg" };
 if (physcad.ui.supportsToolbarItems) {
   physcad.ui.addToolbarButton({
     ...framesButton,
     items: [
       { command: "open", label: framesButton.tip },
       { command: "openGroups", label: groupsButton.tip, icon: groupsButton.icon },
+      { command: "openTrim", label: trimButton.tip, icon: trimButton.icon },
     ],
   });
 } else {
+  physcad.ui.addToolbarButton(trimButton);
   physcad.ui.addToolbarButton(groupsButton);
   physcad.ui.addToolbarButton(framesButton);
 }

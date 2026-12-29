@@ -23,6 +23,12 @@
       "title": "Frame groups",
       "html": "src/panels/groups.html",
       "place": "right"
+    },
+    {
+      "id": "trim",
+      "title": "Trim frames",
+      "html": "src/panels/trim.html",
+      "place": "right"
     }
   ],
   "features": [

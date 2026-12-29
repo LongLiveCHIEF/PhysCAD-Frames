@@ -30,7 +30,7 @@ function start() {
         endPreview: async () => true,
       },
       storage: { get: async () => null, set: async () => {} },
-      events: { on: (name, fn) => { (events[name] ??= []).push(fn); } }, ui: { addToolbarButton() {} },
+      events: { on: (name, fn) => { (events[name] ??= []).push(fn); } }, ui: { addToolbarButton() {}, closePanel: async () => true },
     },
   });
 }

@@ -37,6 +37,7 @@ test("one toolbar button opens the Frames panel, with every panel in its menu", 
   assert.deepEqual(buttons[0].items.map((i) => [i.command, i.label]), [
     ["open", "Frames: generate frame assemblies from extruded profiles"],
     ["openGroups", "Frame groups: group frames and see what each group holds"],
+    ["openTrim", "Trim frames: cut frames by each other, or to a face, edge or plane"],
   ]);
   // PhysCAD cuts a longer label off.
   assert.ok(buttons[0].items.every((i) => i.label.length <= 120));
@@ -44,6 +45,6 @@ test("one toolbar button opens the Frames panel, with every panel in its menu", 
 
 test("a PhysCAD without toolbar menus gets a button for each panel", () => {
   const buttons = buttonsOf({});
-  assert.deepEqual(buttons.map((b) => b.command).sort(), ["open", "openGroups"]);
+  assert.deepEqual(buttons.map((b) => b.command).sort(), ["open", "openGroups", "openTrim"]);
   assert.ok(buttons.every((b) => !b.items));
 });
