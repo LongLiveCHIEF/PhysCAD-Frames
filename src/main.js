@@ -1390,8 +1390,22 @@ physcad.commands.register({
   },
 });
 physcad.commands.register({ id: "openGroups", title: "Frame Groups Panel", description: "Open the Frame groups panel.", run: () => physcad.ui.openPanel("groups") });
-physcad.ui.addToolbarButton({ command: "openGroups", tip: physcad.tx("Frame groups: group frames and see what each group holds"), icon: "src/icons/groups.svg" });
-
-// A command for the toolbar button: opens the panel.
 physcad.commands.register({ id: "open", title: "Frames", description: "Open the Frames panel.", run: () => physcad.ui.openPanel("panel") });
-physcad.ui.addToolbarButton({ command: "open", tip: physcad.tx("Frames: generate frame assemblies from extruded profiles") });
+
+// One toolbar button: a click opens the Frames panel, and its menu has every panel. A PhysCAD without toolbar menus ignores
+// `items`, so there each panel gets a button of its own. PhysCAD has no tooltips for menu items (as of 0.9.51), so their labels
+// say what a tooltip would: shorten them once it does.
+const framesButton = { command: "open", tip: physcad.tx("Frames: generate frame assemblies from extruded profiles") };
+const groupsButton = { command: "openGroups", tip: physcad.tx("Frame groups: group frames and see what each group holds"), icon: "src/icons/groups.svg" };
+if (physcad.ui.supportsToolbarItems) {
+  physcad.ui.addToolbarButton({
+    ...framesButton,
+    items: [
+      { command: "open", label: framesButton.tip },
+      { command: "openGroups", label: groupsButton.tip, icon: groupsButton.icon },
+    ],
+  });
+} else {
+  physcad.ui.addToolbarButton(groupsButton);
+  physcad.ui.addToolbarButton(framesButton);
+}
