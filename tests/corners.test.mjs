@@ -244,3 +244,31 @@ test("one that can't be cut keeps its length, and that is said", async () => {
   assert.deepEqual([nameOf(a), nameOf(b)], ["T-slot extrusion 20x20x310", "T-slot extrusion 20x20x200"]);
   assert.match(toasts[0], /^1 of the frames/);
 });
+
+test("C-beams are joined by the size they have", async () => {
+  draw([[0, 0], [200, 0]], [[0, 0], [0, 200]]);
+  const ids = await generate([0, 1], "butt", { series: "20", cBeam: true });
+  assert.deepEqual(ids.map(nameOf), ["T-slot C-beam 80x40x240", "T-slot C-beam 80x40x160"]);
+  assert.equal(filled(ids, [0, 0, 0], [90, 90, 50]).more, 0);
+});
+
+test("fractional frames are joined by their size in mm", async () => {
+  draw([[0, 0], [200, 0]], [[0, 0], [0, 200]]);
+  const ids = await generate([0, 1], "butt", { series: "10in" });
+  assert.deepEqual(ids.map(nameOf), ["T-slot extrusion 1x1 in x 212.7", "T-slot extrusion 1x1 in x 187.3"]);
+  assert.equal(filled(ids, [0, 0, 0], [60, 60, 50]).more, 0);
+});
+
+test("a frame coped to a C-beam goes into its channel, not its slots", async () => {
+  draw([[0, 0], [200, 0]], [[0, 0], [0, 200]]);
+  const cBeam = { profile: "t", series: "20", columns: 4, cBeam: true, bore: 0, length: 200 };
+  // Its channel towards the other frame, then away from it; 1 cell fits in the channel, 4 go round it as well.
+  for (const [y, x, deep] of [[[0, 1, 0], [0, 0, -1], 200], [[0, -1, 0], [0, 0, 1], 180]]) for (const rows of [1, 4]) for (const corner of ["butt", "coped"]) {
+    const what = `${corner}, ${rows} rows, channel along ${y}`, ids = await generate([0, 1], "none", { series: "20" });
+    Object.assign(paramsOf(ids[0]).poses[0], { x, y });
+    await run("framesUpdate", { items: [{ id: ids[0], ...cBeam }, { id: ids[1], profile: "t", series: "20", columns: 1, rows, bore: 0, length: 200 }], order: ids, corner });
+    assert.equal(filled(ids, [0, 0, 0], [60, 60, 90], 2.9).more, 0, `${what}: they don't overlap`);
+    const long = Number(nameOf(ids[1]).split("x").at(-1));
+    assert.ok(Math.abs(long - (corner === "coped" ? deep : 180)) < 1, `${what}: ${long}`);
+  }
+});

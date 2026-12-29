@@ -5,11 +5,22 @@
 //   open: slot opening    lip: thickness of the slot's lips   inner: pocket width behind the lips
 //   depth: slot depth from the face   web: diagonal web thickness   radius: outer corners
 //   mouth: V-slot only, the V's width at the face; its 45-degree sides narrow to `open`. 20 follows
-//   the usual 2020 V-slot figures; 30 and 40 are scaled guesses, as makers have no common size.
+//   the usual 2020 V-slot figures; the others are scaled guesses, as makers have no common size.
+//   inches: the cell's size, for the fractional 10 and 15 series; the others' name is their size in mm
+// 10 and 15 follow MakerBeam's drawings of MakerBeam (inner measured off it) and
+// MakerBeamXL, 25 Elega's of its 25x25 slot 6 (inner, depth and radius measured off it), and 45 Bosch Rexroth's of 45x45 with a 10 mm slot.
+// Their webs are drawn at 45 degrees here, so where the maker's aren't, or give no size (10, 15 and 45), web is what comes nearest.
+// 10in and 15in are 80/20's 1010-S and 1515-S (radius from the outline in its PDF), T-slot only.
 const SERIES = {
+  10: { open: 3, lip: 1, inner: 6, depth: 3, web: 1.2, radius: 0.25, mouth: 4.4 },
+  15: { open: 3, lip: 1.1, inner: 5.7, depth: 5, web: 1.4, radius: 0.25, mouth: 4.5 },
   20: { open: 6.2, lip: 1.8, inner: 11, depth: 6.1, web: 1.5, radius: 1.5, mouth: 9.16 },
+  25: { open: 6.4, lip: 1.4, inner: 17.3, depth: 7.7, web: 1.4, radius: 1.3, mouth: 8.4 },
   30: { open: 8.2, lip: 2.2, inner: 16.5, depth: 9, web: 2, radius: 2, mouth: 11.6 },
   40: { open: 8.2, lip: 4.5, inner: 20, depth: 12.3, web: 2.5, radius: 2.5, mouth: 14 },
+  45: { open: 10, lip: 6, inner: 20.1, depth: 12.5, web: 2.5, radius: 3, mouth: 17 },
+  "10in": { inches: 1, open: 6.502, lip: 2.21, inner: 14.834, depth: 8.204, web: 2.21, radius: 2.108 },
+  "15in": { inches: 1.5, open: 8.128, lip: 4.064, inner: 20.574, depth: 12.294, web: 4.064, radius: 3.175 },
 };
 
 // Half of a slot pocket as [distance from the slot's centreline, depth from the face], lip to floor.
@@ -77,7 +88,7 @@ function beyond(at, n, size) {
 }
 
 // ---- Trimmed by other frames (`tools`): their shape is taken out of this one, and of what is left only the biggest piece stays. Each is
-//   loop, or profile, series, columns and rows    its outline. Its holes don't count: what would be left in them is loose
+//   loop, or profile, series, columns, rows and cBeam    its outline. Its holes don't count: what would be left in them is loose
 //   length, trims    where it ends, as for the frame itself, without copes
 //   x, y, z, o       its axes and where its profile's origin starts, seen from this frame's
 // PhysCAD can't be asked which pieces are left, so that is found on a grid: which cells the frame fills and the others don't, and which of
@@ -281,48 +292,66 @@ function loopSolid(loop, h, z) {
 function member({ section, ...params }, api) {
   const [outline, ...holes] = section.loops, { from, h, cutters, long } = shaped(params, section.loops, api);
   // Cutters run 1 mm past both ends so no cut ends flush with a face.
-  return assemble(`${section.name} x `, loopSolid(outline, h, from), [...holes.map((hole) => loopSolid(hole, h + 2, from - 1)), ...cutters], params, long);
+  // An extrusion's size goes on with its length, as in 40x40x100; but not one in inches, or with more after it.
+  return assemble(`${section.name}${section.shell && /x[\d.]+$/.test(section.name) ? "x" : " x "}`, loopSolid(outline, h, from), [...holes.map((hole) => loopSolid(hole, h + 2, from - 1)), ...cutters], params, long);
+}
+
+// The cells of an extrusion, as big as its series. A C-beam (cBeam) has 2 rows, the upper one with only its ends.
+//   sides    counter-clockwise from the bottom left, each with its first cell's corner as `from`, which way it runs, and its n cells
+//   has      whether there's a cell in a column and row
+function cellsOf({ profile, series, columns, rows, cBeam }) {
+  const s = SERIES[series];
+  if (!s) throw new Error("Unknown series: " + series);
+  if (s.inches && (profile === "v" || cBeam)) throw new Error("A fractional series is a T-slot, and no C-beam");
+  const size = s.inches ? s.inches * 25.4 : Number(series), high = cBeam ? 2 : rows, W = columns * size, H = high * size, x = W / 2, y = H / 2;
+  const side = (n, from, dir) => ({ n, from, dir });
+  return {
+    s, size, W, H, rows: high, has: (c, q) => !cBeam || q === 0 || c === 0 || c === columns - 1,
+    sides: [
+      side(columns, [-x, -y], [1, 0]), side(high, [x, -y], [0, 1]),
+      ...(cBeam ? [side(1, [x, y], [-1, 0]), side(1, [x - size, y], [0, -1]), side(columns - 2, [x - size, 0], [-1, 0]), side(1, [size - x, 0], [0, 1]), side(1, [size - x, y], [-1, 0])]
+        : [side(columns, [x, y], [-1, 0])]),
+      side(high, [-x, y], [0, -1]),
+    ],
+  };
+}
+/** A point of a side, given as [along, inward]. */
+const onSide = ({ from: [x, y], dir: [u, v] }, a, d) => [x + u * a - v * d, y + v * a + u * d];
+/** The middle of each slot's opening, level with the face. */
+function slotCenters(params) {
+  const { size, sides } = cellsOf(params);
+  return sides.flatMap((side) => Array.from({ length: side.n }, (_, c) => onSide(side, (c + 0.5) * size, 0)));
 }
 
 // The outline of an extrusion, counter-clockwise. Those made before there was a choice have no profile: they're T-slot.
-function outlineOfExtrusion({ profile = "t", series, columns, rows }, api) {
-  const s = SERIES[series];
-  if (!s) throw new Error("Unknown series: " + series);
-  const size = Number(series), W = columns * size, H = rows * size, r = s.radius;
-  const half = pocket(size, s);
+function outlineOfExtrusion(params, api) {
+  const { s, size, sides } = cellsOf(params), r = s.radius, half = pocket(size, s);
   // Half of the slot's opening, face to lip, as in pocket().
   const o = s.open / 2, m = s.mouth / 2;
-  const opening = profile === "v" ? [[m, 0], [o, m - o], [o, s.lip]] : [[o, 0], [o, s.lip]];
-  const slot = [...opening, ...half];
-
-  // Each side is drawn as [along, inward] and mapped into place.
-  const sides = [
-    { n: columns, len: W, at: (a, d) => [a - W / 2, d - H / 2] },
-    { n: rows, len: H, at: (a, d) => [W / 2 - d, a - H / 2] },
-    { n: columns, len: W, at: (a, d) => [W / 2 - a, H / 2 - d] },
-    { n: rows, len: H, at: (a, d) => [d - W / 2, H / 2 - a] },
-  ];
-  const outline = [];
+  const opening = params.profile === "v" ? [[m, 0], [o, m - o], [o, s.lip]] : [[o, 0], [o, s.lip]];
+  const slot = [...opening, ...half], outline = [];
+  // Whether the corner after a side points out, so it's rounded; the two in a C-beam's channel don't.
+  const out = (i) => { const [a, b] = [sides[i].dir, sides[(i + 1) % sides.length].dir]; return a[0] * b[1] - a[1] * b[0] > 0; };
   sides.forEach((side, i) => {
-    const pts = [[r, 0]];
+    const pts = [[out((i || sides.length) - 1) ? r : 0, 0]], len = side.n * size;
     for (let c = 0; c < side.n; c++) {
       const mid = (c + 0.5) * size;
       for (const [x, d] of slot) pts.push([mid - x, d]);
       for (const [x, d] of [...slot].reverse()) pts.push([mid + x, d]);
     }
-    pts.push([side.len - r, 0]);
-    const world = pts.map(([a, d]) => side.at(a, d));
+    pts.push([len - (out(i) ? r : 0), 0]);
+    const world = pts.map(([a, d]) => onSide(side, a, d));
     for (let k = 1; k < world.length; k++) outline.push(api.line(world[k - 1], world[k]));
+    if (!out(i)) return;
     const k = r * (1 - Math.SQRT1_2);
-    outline.push(api.arc(world[world.length - 1], side.at(side.len - k, k), sides[(i + 1) % 4].at(r, 0)));
+    outline.push(api.arc(world[world.length - 1], onSide(side, len - k, k), onSide(sides[(i + 1) % sides.length], r, 0)));
   });
-
   return outline;
 }
 
 function extrusion(params, api) {
-  const { profile = "t", series, columns, rows, bore } = params, outline = outlineOfExtrusion(params, api);
-  const size = Number(series), W = columns * size, H = rows * size, half = pocket(size, SERIES[series]), holes = [];
+  const { profile = "t", columns, bore, cBeam } = params, outline = outlineOfExtrusion(params, api);
+  const { s, size, W, H, rows, has } = cellsOf(params), half = pocket(size, s), holes = [];
   const cx = (c) => (c + 0.5) * size - W / 2, cy = (q) => (q + 0.5) * size - H / 2;
   // Where two cells meet, their pockets join into one closed cavity.
   const [, shoulder, floor] = half;
@@ -332,14 +361,16 @@ function extrusion(params, api) {
     [-shoulder[0], -shoulder[1]], [-floor[0], -floor[1]],
   ];
   for (let c = 0; c < columns; c++) for (let q = 0; q < rows; q++) {
+    if (!has(c, q)) continue;
     if (bore > 0) holes.push([{ circle: [cx(c), cy(q), bore / 2] }]);
-    if (c > 0) holes.push(api.polygon(cavity.map(([x, d]) => [cx(c) - size / 2 + d, cy(q) + x])));
+    if (c > 0 && has(c - 1, q)) holes.push(api.polygon(cavity.map(([x, d]) => [cx(c) - size / 2 + d, cy(q) + x])));
     if (q > 0) holes.push(api.polygon(cavity.map(([x, d]) => [cx(c) + x, cy(q) - size / 2 + d])));
   }
 
   // Cutters run 1 mm past both ends so no cut ends flush with a face.
   const { from, h, cutters, long } = shaped(params, [outline, ...holes], api);
-  return assemble(`${profile === "v" ? "V-slot" : "T-slot"} extrusion ${W}x${H}x`, loopSolid(outline, h, from), [...cutters, ...holes.map((hole) => loopSolid(hole, h + 2, from - 1))], params, long);
+  const named = s.inches ? `${columns * s.inches}x${rows * s.inches} in x ` : `${W}x${H}x`;
+  return assemble(`${profile === "v" ? "V-slot" : "T-slot"} ${cBeam ? "C-beam" : "extrusion"} ${named}`, loopSolid(outline, h, from), [...cutters, ...holes.map((hole) => loopSolid(hole, h + 2, from - 1))], params, long);
 }
 
 // poses: where to put it, as { o, x, y, z } (its origin and axes in the document); none: at the origin.

@@ -58,13 +58,23 @@
   <pc-row label="Create as" id="outputRow"><pc-segmented id="output" value="body"><button value="sketch">Sketch</button><button value="body">Body</button></pc-segmented></pc-row>
   <div id="details" hidden>
     <pc-row label="Change for" id="scopeRow" hidden><pc-segmented id="scope" value="all"><button value="all">All frames</button><button value="one">Only this one</button></pc-segmented></pc-row>
-    <pc-row label="Slot" class="slotted"><pc-segmented id="profile" value="t"><button value="t">T-slot</button><button value="v">V-slot</button></pc-segmented></pc-row>
-    <pc-row label="Series" class="slotted"><pc-segmented id="series" value="20"><button value="20">20</button><button value="30">30</button><button value="40">40</button></pc-segmented></pc-row>
-    <pc-row label="Columns (X)" class="slotted"><pc-number id="columns" kind="number" value="1" min="1" max="4" step="1"></pc-number></pc-row>
-    <pc-row label="Rows (Y)" class="slotted"><pc-number id="rows" kind="number" value="1" min="1" max="4" step="1"></pc-number></pc-row>
-    <pc-row label="Length" id="lengthRow"><pc-number id="length" kind="length" value="100" min="0.1" max="6000"></pc-number></pc-row>
+    <div id="extrusion">
+      <pc-row label="Slot"><pc-segmented id="slot" value="t"><button value="t">T-slot</button><button value="v">V-slot</button></pc-segmented></pc-row>
+      <pc-row label="Category" id="categoryRow"><pc-segmented id="category" value="Metric"><button value="Fractional">Fractional</button><button value="Metric">Metric</button></pc-segmented></pc-row>
+      <pc-row label="Dimensions"><select id="size" aria-label="Dimensions" title="Width x height of the profile"></select></pc-row>
+      <pc-row label="Weight"><select id="weight" aria-label="Weight"></select></pc-row>
+      <pc-row label="Surface"><select id="surface" aria-label="Surface"></select></pc-row>
+      <pc-row label="Open faces"><select id="open" aria-label="Open faces" title="How many faces have slots"></select></pc-row>
+      <pc-row label="Profile corner"><select id="bend" aria-label="Profile corner"></select></pc-row>
+      <pc-row label="Center bore" id="boreRow"><pc-number id="bore" kind="length" value="4.2" min="0" max="15" step="0.1"></pc-number></pc-row>
+      <pc-row label="Material"><select id="alloy" aria-label="Material"></select></pc-row>
+      <pc-row label="Finish"><select id="finish" aria-label="Finish"></select></pc-row>
+      <pc-row label="Color"><select id="color" aria-label="Color"></select></pc-row>
+      <pc-row label="Color code" id="colorCodeRow"><input id="colorCode" type="text" maxlength="7" placeholder="#2f6fde" aria-label="Color code" title="A color as #rrggbb"></pc-row>
+      <p class="hint note" id="partHint" aria-live="polite" hidden></p>
+    </div>
     <pc-row label="Length from" id="lengthFromRow" hidden><pc-segmented id="lengthFrom" value="set"><button value="set">Set length</button><button value="picked">Picked edges</button></pc-segmented></pc-row>
-    <pc-row label="Center bore" class="slotted"><pc-number id="bore" kind="length" value="4.2" min="0" max="13" step="0.1"></pc-number></pc-row>
+    <pc-row label="Length" id="lengthRow"><pc-number id="length" kind="length" value="100" min="0.1" max="6000"></pc-number></pc-row>
   </div>
   <div id="bodyOptions">
     <pc-row label="Generate along" id="bodyPlaneRow"><pc-segmented id="bodyPlane" value="XY"><button value="XY">XY</button><button value="XZ">XZ</button><button value="YZ">YZ</button></pc-segmented></pc-row>

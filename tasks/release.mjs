@@ -14,7 +14,7 @@ import { parseArgs } from "node:util";
 
 // What goes in the package. A new file the plugin needs has to be added here and in .github/actions/package/action.yml.
 const FILES = [
-  "plugin.json", "src/main.js", "src/build.js", "src/sketch.js", "src/profiles.json",
+  "plugin.json", "src/main.js", "src/build.js", "src/sketch.js", "src/profiles.json", "src/extrusions.json",
   "src/panels/panel.html", "src/panels/panel.js", "src/panels/groups.html", "src/panels/groups.js",
   "src/panels/trim.html", "src/panels/trim.js",
   "src/icons/icon.svg", "src/icons/groups.svg", "src/icons/trim.svg"

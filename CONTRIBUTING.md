@@ -119,6 +119,10 @@ The package holds only the files listed in .github/actions/package/action.yml, w
 [packaging action](https://github.com/LongLiveCHIEF/physcad-plugin-action), and in `FILES` in tasks/release.mjs, which
 `mise run release` uses on your own computer. Add any new file the plugin needs to both; a test checks that they match.
 
+## The T-slot profiles
+
+src/extrusions.json is made by `mise run extrusions`, from the dimensions in tasks/extrusions.mjs. Change them there, not in the JSON.
+
 ## Adding a task
 
 Each file in `tasks/` is a mise task named after the file. Its first line says what runs it, such as `#!/usr/bin/env node`,

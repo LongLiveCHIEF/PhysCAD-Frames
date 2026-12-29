@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import vm from "node:vm";
-import { plain, read, scriptsOf } from "./load.mjs";
+import { load, plain, read, scriptsOf } from "./load.mjs";
 
 const PROFILE = "+Provide from sketch";
 const doc = JSON.parse(read("tests/basic.physcad"));
@@ -36,6 +36,14 @@ class Element {
   focus() {}
 }
 
+// main.js's own answers about 80/20's profiles and part numbers.
+const main = {};
+load("src/main.js", { TextDecoder, setInterval() {}, physcad: {
+  tx: (text, ...args) => text.replace(/\{(\d+)\}/g, (_, i) => args[i]), plugin: { file: async (name) => new TextEncoder().encode(read(name)) },
+  commands: { register: (def) => { main[def.id] = def.run; }, run: async () => null }, features: { list: async () => [] }, document: { current: async () => ({ id: "d1" }) },
+  storage: { get: async () => null, set: async () => {} }, events: { on() {} }, ui: { addToolbarButton() {} },
+} });
+
 let $, ask, commands, sketches, stored, toasts, tick, timers, events;
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
 async function open() {
@@ -55,6 +63,7 @@ async function open() {
     "sketch.get": ({ sketch }) => sketches.find((s) => s.id === sketch),
     "material.list": () => ({ materials }),
     frameProfiles: () => [{ id: "p", name: "Pipe 2 Std", group: ["AISC", "Pipe", "2 in"] }],
+    extrusionProfiles: main.extrusionProfiles, frameProfile: main.frameProfile, extrusionPart: main.extrusionPart,
     frameGroups: () => ({ groups: [] }),
     extrusionPreview: () => ({ id: null, missing: 0 }),
     aluminumExtrusionGenerator: () => ({ id: "f90" }),
@@ -74,7 +83,7 @@ async function open() {
       ui: { toast: async (text) => { toasts.push(text); }, workspace: async () => "model" },
       model: { selection: async () => ({ selection: plain(ask.selected ?? []) }) }, document: { current: async () => ({ id: "d1" }) },
       features: { list: async () => plain(ask.features?.() ?? []), endPreview: async () => {} },
-      commands: { run: async (id, args = {}) => { commands.push([id, plain(args)]); return plain(answers[id]?.(args) ?? null); } },
+      commands: { run: async (id, args = {}) => { commands.push([id, plain(args)]); return plain((await answers[id]?.(args)) ?? null); } },
     },
   });
   for (const src of scriptsOf("src/panels/panel.html")) vm.runInContext(read(src), context, { filename: src });
@@ -157,6 +166,7 @@ async function drawn() {
 const sorted = (pts) => pts.map((p) => p.map((v) => Math.round(v * 1e6) / 1e6 + 0)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 
 test("an extrusion's sketch has points at its outer corners, which are rounded", async () => {
+  await choose("group0", "Aluminum extrusion");
   assert.deepEqual(sorted((await drawn()).corners), [[-10, -10], [-10, 10], [10, -10], [10, 10]]);
 });
 
@@ -474,4 +484,214 @@ test("a preview is shown again once the model has changed under it", async () =>
 
 test("there's nothing left to save, import or export profiles with", () => {
   assert.doesNotMatch(read("src/panels/panel.html") + read("src/panels/panel.js"), /[Yy]our own profiles|FrameProfile"|physcad\.files|\b(Import|Export|Share)/);
+});
+
+/** Creates what the panel shows, and gives its settings. */
+async function create() { $("make").fire("click"); await settle(); return made().at(-1); }
+
+/** The rows of the picker that show, and what is chosen in them. */
+const LISTS = ["size", "weight", "surface", "open", "bend", "alloy", "finish", "color"];
+const picked = () => Object.fromEntries(LISTS.filter((id) => !$(id).row?.hidden && $(id).options.length).map((id) => [id, $(id).value]));
+const number = () => $("partHint").textContent.match(/^Part number (\S+):/)?.[1];
+
+test("a T-slot extrusion is a profile of 80/20's, with the default alloy and finish", async () => {
+  await choose("group0", "Aluminum extrusion");
+  const args = await create();
+  assert.deepEqual([args.section.id, args.alloy, args.finish, args.color, "bore" in args], ["8020:20-2020", "6005A-T61", "anodized", "silver", false]);
+  assert.deepEqual([$("slot").value, $("category").value, picked()], ["t", "Metric", { size: "20x20", open: "4", alloy: "6005A-T61", finish: "anodized", color: "silver" }]);
+  assert.equal(number(), "20-2020");
+});
+
+test("the part number line says that a sketch gets only the shape", async () => {
+  await choose("group0", "Aluminum extrusion");
+  assert.doesNotMatch($("partHint").textContent, /sketch/);
+  await choose("output", "sketch");
+  assert.match($("partHint").textContent, /^Part number 20-2020: .* A sketch gets only the shape/);
+});
+
+test("each category has its own sizes, and finds the one chosen last again", async () => {
+  await choose("group0", "Aluminum extrusion");
+  await choose("size", "40x80");
+  await choose("category", "Fractional");
+  assert.deepEqual($("size").options.map((o) => o.value), ["1x.5", "1x1", "1x2", "1x3", "1.5x.75", "1.5x1.5", "1.5x3", "1.5x4.5", "2x.5", "2x2", "2x4", "3x.75", "3x3", "3x6"]);
+  assert.equal(number(), "1010");
+  await choose("size", "1.5x3");
+  await choose("category", "Metric");
+  assert.equal(number(), "40-4080");
+  await choose("category", "Fractional");
+  assert.equal(number(), "1530");
+});
+
+test("a choice that doesn't go with the others takes the nearest real profile, and its list says what else changes", async () => {
+  await choose("group0", "Aluminum extrusion");
+  await choose("category", "Fractional");
+  await choose("size", "1.5x1.5");
+  await choose("surface", "smooth");
+  assert.equal(number(), "1515-S");
+  assert.deepEqual(names("open"), ["4", "3 (lite)", "2 opposite (lite)", "2 adjacent (lite)", "1 (lite)"]);
+  await choose("open", "3");
+  assert.deepEqual([number(), $("weight").value, $("surface").value], ["1503-LS", "lite", "smooth"]);
+  await choose("bend", "quarter round");
+  assert.deepEqual([number(), $("open").value], ["1517-LS", "2 adjacent"]);
+  await choose("bend", "45° cut");
+  assert.deepEqual([number(), $("surface").value], ["1547", "grooved"]);
+  await choose("weight", "standard");
+  assert.deepEqual([number(), $("open").value, $("bend").value], ["1515", "4", "square"]);
+});
+
+test("every option in every list gives a profile that has it", async () => {
+  await choose("group0", "Aluminum extrusion");
+  for (const category of ["Fractional", "Metric"]) {
+    await choose("category", category);
+    for (const { value: size } of [...$("size").options]) {
+      await choose("size", size);
+      for (const key of ["weight", "surface", "open", "bend"]) for (const { value } of [...$(key).options]) {
+        await choose(key, value);
+        assert.deepEqual([$("size").value, $(key).value], [size, value]);
+      }
+    }
+  }
+  assert.deepEqual(toasts, []);
+});
+
+test("every profile of the catalog can be reached by choosing what it has", async () => {
+  await choose("group0", "Aluminum extrusion");
+  for (const p of plain(await main.extrusionProfiles({}))) {
+    if (p.number.includes("FRP")) continue;
+    await choose("category", p.category);
+    await choose("size", p.number === "20-4040" ? "40x40 20 series" : p.size);
+    for (const [key, value] of [["open", p.open], ["bend", p.corner ?? "square"], ["weight", p.weight], ["surface", p.surface]]) if (value && $(key).options.some((o) => o.value === value)) await choose(key, value);
+    assert.match(number(), new RegExp(`^${p.number}$`));
+  }
+});
+
+test("FRP is only for 1.5x1.5 in, has no finish, and goes with another choice", async () => {
+  await choose("group0", "Aluminum extrusion");
+  assert.ok(!$("alloy").options.some((o) => o.value === "FRP"));
+  await choose("category", "Fractional");
+  await choose("size", "1.5x1.5");
+  await choose("alloy", "FRP");
+  const { section, alloy, ...args } = await create();
+  assert.deepEqual([section.id, alloy, "finish" in args, "color" in args], ["8020:1515FRP-Black", "FRP", false, false]);
+  assert.ok($("finish").row.hidden && $("color").row.hidden);
+  await choose("alloy", "6061-T6");
+  assert.deepEqual([number(), $("alloy").value, $("finish").value], ["1515-S", "6061-T6", "anodized"]);
+});
+
+test("finishes: anodized in named colors or a color code, powder coat by code, the others without", async () => {
+  await choose("group0", "Aluminum extrusion");
+  await choose("color", "black");
+  assert.equal(number(), "20-2020-Black-FB");
+  await choose("color", "code");
+  assert.ok(!$("colorCodeRow").hidden);
+  await choose("colorCode", "FF8800");
+  let args = await create();
+  assert.deepEqual([args.finish, args.color, number()], ["anodized", "#ff8800", "20-2020"]);
+  await choose("colorCode", "orange");
+  assert.equal(toasts.length, 1);
+  assert.equal($("colorCode").value, "#ff8800");
+  await choose("finish", "powder coat");
+  args = await create();
+  assert.deepEqual([args.finish, args.color, $("color").row.hidden], ["powder coat", "#ff8800", true]);
+  await choose("finish", "brushed");
+  args = await create();
+  assert.deepEqual([args.finish, "color" in args, $("colorCodeRow").hidden], ["brushed", false, true]);
+});
+
+test("V-slot has its own sizes with the C-beam, and MakerBeam is with the metric T-slots", async () => {
+  await choose("group0", "Aluminum extrusion");
+  await choose("slot", "v");
+  assert.ok($("categoryRow").hidden && !$("boreRow").hidden);
+  assert.deepEqual(names("size"), ["20x20 mm", "20x40 mm", "20x60 mm", "20x80 mm", "40x40 mm", "40x80 mm C-beam"]);
+  assert.deepEqual([(await create()).alloy, number()], ["6063-T5", "V-SLOT-2020"]);
+  await choose("size", "C-beam");
+  let args = await create();
+  assert.deepEqual([args.profile, args.series, args.columns, args.cBeam, "rows" in args, args.bore, number()], ["v", "20", 4, true, false, 4.2, "C-BEAM-4080"]);
+  await choose("slot", "t");
+  assert.deepEqual([(await create()).alloy, $("boreRow").hidden], ["6005A-T61", true]);
+  await choose("size", "15x15");
+  args = await create();
+  assert.deepEqual([args.profile, args.series, args.columns, args.rows, args.bore, number()], ["t", "15", 1, 1, 2.55, "MAKERBEAM-XL-1515"]);
+});
+
+test("the options used last are there again, also from before there were these", async () => {
+  await choose("group0", "Aluminum extrusion");
+  stored.last = { section: await main.frameProfile({ id: "8020:1502-LS" }), alloy: "6061-T6", finish: "powder coat", color: "#123456", length: 100, along: "start", reference: [0, 0] };
+  await open();
+  await choose("group0", "Aluminum extrusion");
+  assert.deepEqual([number(), $("alloy").value, $("finish").value, $("colorCode").value], ["1502-LS", "6061-T6", "powder coat", "#123456"]);
+  stored.last = { profile: "t", series: "15in", columns: 1, rows: 2, bore: 6.655, length: 100, along: "start", reference: [0, 0] };
+  await open();
+  await choose("group0", "Aluminum extrusion");
+  assert.deepEqual([number(), $("alloy").value], ["1530", "6005A-T61"]);
+});
+
+test("the reference points of a C-beam are in its own slots", async () => {
+  await choose("group0", "Aluminum extrusion");
+  await choose("slot", "v");
+  await choose("size", "C-beam");
+  const { channels, corners } = await drawn();
+  assert.equal(channels.length, 14);
+  assert.ok(channels.some(([x, y]) => x === -10 && y === 0) && channels.some(([x, y]) => x === 20 && y === 10));
+  assert.deepEqual(sorted(corners), [[-40, -20], [-40, 20], [40, -20], [40, 20]]);
+});
+
+test("a catalog profile's reference points are its slots, and none are on its grooves", async () => {
+  await choose("group0", "Aluminum extrusion");
+  await choose("category", "Fractional");
+  assert.deepEqual(sorted((await drawn()).channels), [[-12.7, 0], [0, -12.7], [0, 12.7], [12.7, 0]]);
+  const dots = () => $("preview").innerHTML.match(/class="dot"/g).length, grooved = dots();
+  await choose("surface", "smooth");
+  assert.ok(grooved <= dots(), `${grooved} with grooves, ${dots()} without`);
+});
+
+const G = (frames) => ({ ...one(), selected: [], frameGroups: () => ({ groups: [{ id: "g", name: "G", frames: frames.map(({ id, name }) => ({ id, name })) }] }), framePlacements: () => ({ frames }), features: () => frames });
+test("a frame made before shows as it is, also after others, and looking changes nothing", async () => {
+  const old = one().framePlacements().frames[0], own = { length: 100, along: "start", reference: [0, 0], profile: "v" };
+  const frames = [
+    { ...old, id: "f51", name: "C", params: { ...own, series: "20", columns: 4, cBeam: true, bore: 4.2 } },
+    { ...old, id: "f52", name: "Big", params: { ...own, series: "45", columns: 1, rows: 2, bore: 10 } },
+    { ...old, id: "f53", name: "Fractional", params: { ...own, profile: "t", series: "15in", columns: 2, rows: 1, bore: 6.655 } },
+    { ...old, id: "f54", name: "Real", params: { ...own, profile: undefined, section: await main.frameProfile({ id: "8020:1530-S" }), alloy: "6063-T6", finish: "polished" } },
+    { ...old, name: "Old" },
+  ].map(plain);
+  ask = G(frames);
+  await open();
+  await choose("group", "g");
+  const shows = () => [$("slot").value, $("size").options.find((o) => o.value === $("size").value).text, $("alloy").value, $("finish").value];
+  assert.deepEqual(shows(), ["v", "40x80 mm C-beam", "", ""]);
+  const expected = [["v", "45x90 mm (as in this frame)", "", ""], ["t", "3x1.5 in (as in this frame)", "", ""], ["t", "1.5x3 in", "6063-T6", "polished"], ["t", "20x20 mm (as in this frame)", "", ""]];
+  for (const [i, want] of expected.entries()) {
+    $("picked").children[i + 1].children[0].fire("click");
+    await settle();
+    assert.deepEqual(shows(), want);
+  }
+  assert.ok($("make").disabled);
+});
+
+test("for all frames, a new finish leaves their profiles, and a new profile their finishes", async () => {
+  const old = one().framePlacements().frames[0], own = { length: 100, along: "start", reference: [0, 0] };
+  const frames = [
+    { ...old, id: "f51", name: "A", params: { section: await main.frameProfile({ id: "8020:1515" }), alloy: "6063-T6", finish: "anodized", color: "silver", ...own } },
+    { ...old, id: "f52", name: "B", params: { section: await main.frameProfile({ id: "8020:1530" }), alloy: "6061-T6", finish: "brushed", ...own } },
+  ].map(plain);
+  ask = G(frames);
+  await open();
+  await choose("group", "g");
+  $("scope").value = "all";
+  await choose("color", "black");
+  $("make").fire("click");
+  await settle();
+  const items = () => commands.findLast(([id]) => id === "framesUpdate")[1].items.map((i) => [i.section.part.number, i.alloy, i.finish, i.color]);
+  assert.deepEqual(items(), [["1515", "6063-T6", "anodized", "black"], ["1530", "6061-T6", "anodized", "black"]]);
+  $("scope").value = "all";
+  await choose("surface", "smooth");
+  $("make").fire("click");
+  await settle();
+  assert.deepEqual(items(), [["1515-S", "6063-T6", "anodized", "silver"], ["1515-S", "6061-T6", "brushed", undefined]]);
+});
+
+test("the length is below where it comes from", () => {
+  const html = read("src/panels/panel.html");
+  assert.ok(html.indexOf('id="lengthFromRow"') < html.indexOf('id="lengthRow"'));
 });

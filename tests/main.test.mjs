@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { load, plain } from "./load.mjs";
+import vm from "node:vm";
+import { load, plain, read } from "./load.mjs";
 
 // A stand-in for PhysCAD, with only what these tests reach: features, storage and the commands in `answers`.
 let commands, features, ran, stored, answers, buildError;
@@ -43,9 +44,43 @@ test("with no choices it makes a 100 mm 2020 T-slot in aluminum and remembers it
   assert.deepEqual(stored.last, params);
 });
 
+test("the new sizes keep only what they have, and get their series' bore", async () => {
+  for (const [args, own] of [
+    [{ series: "45" }, { series: "45", columns: 1, rows: 1, bore: 10 }],
+    [{ series: "10" }, { series: "10", columns: 1, rows: 1, bore: 2.5 }],
+    [{ series: "10in", rows: 2 }, { series: "10in", columns: 1, rows: 2, bore: 5.207 }],
+    [{ cBeam: true }, { series: "20", columns: 4, cBeam: true, bore: 4.2 }],
+    [{ cBeam: false, rows: 2 }, { series: "20", columns: 1, rows: 2, bore: 4.2 }],
+  ]) {
+    const { id, ...params } = await generate(args);
+    assert.deepEqual(params, { profile: "t", ...own, length: 100, reference: [0, 0], along: "start" });
+    assert.deepEqual(features.get(id).params, params);
+  }
+});
+
+test("main.js, build.js and the panel agree on the series", () => {
+  const table = (file, name) => vm.runInNewContext(`(${read(file).match(new RegExp(`const ${name} = (\\{[^;]*\\});`))[1]})`);
+  const own = table("src/main.js", "SERIES"), shapes = table("src/build.js", "SERIES"), bores = table("src/panels/panel.js", "DEFAULT_BORE");
+  assert.deepEqual(Object.keys(own), Object.keys(shapes));
+  for (const [series, { inches, bore, maxBore, radius }] of Object.entries(own)) {
+    assert.deepEqual([radius, bore, inches], [shapes[series].radius, bores[series], shapes[series].inches]);
+    assert.ok(bore <= maxBore && maxBore < (inches ? inches * 25.4 : series) - 2 * shapes[series].depth, `${series}: the largest bore leaves a core`);
+  }
+  assert.deepEqual(Object.keys(bores), Object.keys(own));
+});
+
 for (const [args, message] of [
   [{ profile: "x" }, /profile must be/],
-  [{ series: "25" }, /series must be/],
+  [{ series: "35" }, /series must be/],
+  [{ series: "10in", profile: "v" }, /fractional series are T-slot only/],
+  [{ series: "15in", cBeam: true }, /fractional series are T-slot only/],
+  [{ series: "10in", bore: 8 }, /from 0 to 7 mm/],
+  [{ series: "10in", reference: [0, 13] }, /on the profile/],
+  [{ cBeam: true, rows: 1 }, /can't have rows/],
+  [{ cBeam: true, columns: 2 }, /3 or 4 columns/],
+  [{ cBeam: "yes" }, /true or false/],
+  [{ series: "10", bore: 3.5 }, /from 0 to 3 mm/],
+  [{ cBeam: true, reference: [0, 21] }, /on the profile/],
   [{ columns: 5 }, /whole numbers from 1 to 4/],
   [{ rows: 1.5 }, /whole numbers from 1 to 4/],
   [{ length: 0 }, /length must be/],
