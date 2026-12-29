@@ -4,6 +4,12 @@ Changes to Frames, newest version first. Versions follow
 [Semantic Versioning](https://semver.org) and commits follow
 [Conventional Commits](https://www.conventionalcommits.org), in the layout Commitizen uses.
 
+## [1.0.0](https://github.com/LongLiveCHIEF/PhysCAD-Frames/compare/v0.9.0...v1.0.0) (2026-12-29)
+
+### Feat
+
+* choose 80/20 extrusions by their options, with part number, material and finish ([5599c56](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/5599c5623343b6591bb692e1c08ae719400b4a2d))
+
 ## [0.9.0](https://github.com/LongLiveCHIEF/PhysCAD-Frames/compare/v0.8.0...v0.9.0) (2026-12-29)
 
 ### Feat
