@@ -1932,18 +1932,18 @@ physcad.events.on("panelOpened", ({ panel }) => {
 physcad.commands.register({ id: "open", title: "Frames", description: "Open the Frames panel.", run: () => physcad.ui.openPanel("panel") });
 
 // One toolbar button: a click opens the Frames panel, and its menu has every panel. A PhysCAD without toolbar menus ignores
-// `items`, so there each panel gets a button of its own. PhysCAD has no tooltips for menu items (as of 0.9.51), so their labels
-// say what a tooltip would: shorten them once it does.
+// `items`, so there each panel gets a button of its own. One without tooltips for menu items (0.9.51) gets them as labels.
 const framesButton = { command: "open", tip: physcad.tx("Frames: generate frame assemblies from extruded profiles") };
 const groupsButton = { command: "openGroups", tip: physcad.tx("Frame groups: group frames and see what each group holds"), icon: "src/icons/groups.svg" };
 const trimButton = { command: "openTrim", tip: physcad.tx("Trim frames: cut frames by each other, or to a face, edge or plane"), icon: "src/icons/trim.svg" };
 if (physcad.ui.supportsToolbarItems) {
+  const item = ({ tip: long, ...button }, label, tip) => ({ ...button, ...(physcad.ui.supportsToolbarItemTips ? { label, tip } : { label: long }) });
   physcad.ui.addToolbarButton({
     ...framesButton,
     items: [
-      { command: "open", label: framesButton.tip },
-      { command: "openGroups", label: groupsButton.tip, icon: groupsButton.icon },
-      { command: "openTrim", label: trimButton.tip, icon: trimButton.icon },
+      item(framesButton, physcad.tx("Frames"), physcad.tx("Generate frame assemblies from extruded profiles")),
+      item(groupsButton, physcad.tx("Frame groups"), physcad.tx("Group frames and see what each group holds")),
+      item(trimButton, physcad.tx("Trim frames"), physcad.tx("Cut frames by each other, or to a face, edge or plane")),
     ],
   });
 } else {
