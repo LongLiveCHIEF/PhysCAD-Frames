@@ -552,15 +552,15 @@ async function follow() {
   names.clear();
   orients.clear();
   activate();
-  draftId = "?"; // a preview may have been left here
+  forget(); // PhysCAD took it away with the document it was in
   return switched;
 }
 // PhysCAD closes an open right-click menu whenever one of its commands runs, also one that only reads, such as document.get (which
 // physcad.model.document() runs too). So nothing here may run one on a timer: document.current() and features.list() aren't commands.
 // PhysCAD has no event for switching documents, and the selection needn't change with it. Nor for changes to the
-// model, which put the draft back as it was first added: it's shown again then, once no tool is in use.
+// model, which take the preview away: it's shown again then, once no tool is in use.
 let tool = null;
-physcad.events.on("toolChanged", (e) => { tool = e.tool; pickLines(); if (!tool) checkModel(); });
+physcad.events.on("toolChanged", (e) => { tool = e.tool; pickLines(); if (!tool) { if (stale) preview(true); else checkModel(); } });
 
 // Lines of a closed shape can only be picked with PhysCAD's filter set to lines: pickLines in main.js does that where it's
 // needed. PhysCAD doesn't say when a sketch is shown or hidden, so it's asked again with each click in the model, and when the pointer comes here.
@@ -592,16 +592,19 @@ setInterval(async () => {
   const before = own;
   if (!before || tool || previewing || working) return;
   const now = await ownNow().catch(() => null);
-  if (now && now !== before && own === before) await checkModel();
+  if (now && own === before && (now !== before || (!hasDraft(now) && lost < 3))) await checkModel();
 }, 500);
-/** Shows the draft again if the model has changed since. */
+/** Shows the preview again if it's gone, or the model has changed since. */
 async function checkModel() {
-  const before = model;
-  if (editing || !before || tool || previewing || working) return;
-  const now = await modelNow().catch(() => null);
-  if (!now || now === before || model !== before || tool || previewing || working) return;
-  if (now.includes('"draft":true')) preview(true);
-  else { draftId = showing = model = own = null; layout(); } // undone or deleted: it stays away until the next change here
+  const before = model, busyNow = () => editing || model !== before || tool || previewing || working;
+  if (!before || busyNow() || !["model", "sketch"].includes(await physcad.ui.workspace())) return;
+  const [now, list] = await Promise.all([modelNow(), physcad.features.list()]).catch(() => []);
+  if (!now || busyNow()) return;
+  const draft = list.find((f) => f.params.draft);
+  if (now !== before || !draft) return preview(true);
+  draftId = draft.id; // it can show later than asked for
+  own = asOwn(list);
+  lost = 0;
 }
 
 // A picked sketch line is what the extrusion runs along, at the line's length. *Length from* goes back to what it was
@@ -748,7 +751,7 @@ async function load(group, id) {
   const pending = editing || !onPicked() ? [] : pickedPlaces().map((p) => [p, names.get(keyOf(p)), orients.get(keyOf(p)), geometry.filter((q) => q.type === "face" && q !== p && q.body === p.body && isPlace(p))]);
   const shape = chosen() && pending.length ? { shape: shapeNow(), length: $("length").value, lengthFrom: $("lengthFrom").value } : null;
   if (editing) await physcad.features.endPreview();
-  else if (draftId) await endPreview();
+  else await endPreview();
   const { frames } = await physcad.commands.run("framePlacements", { ids: group.frames.map((f) => f.id) });
   // In the order that their corners go by; those that aren't joined yet come last.
   const rank = (f) => f.params.corners?.rank ?? Infinity, joined = frames.find((f) => f.params.corners)?.params.corners;
@@ -1014,12 +1017,16 @@ function remove(gone) {
 }
 
 // ---- The preview in the model: a draft of what Create would make, kept up with the list and the choices.
-let model = null; // the timeline as it was when the draft was shown
-let own = null; // and this plugin's features: a change to the model takes the preview's settings off the draft
-const ownNow = async () => JSON.stringify((await physcad.features.list()).map(({ id, params, suppressed }) => [id, params, !!suppressed]));
+let model = null; // the timeline as it was when the draft was shown, without the draft
+let own = null; // and this plugin's features, with it: a change to the model takes it away
+const asOwn = (list) => JSON.stringify(list.map(({ id, params, suppressed }) => [id, params, !!suppressed]));
+const ownNow = async () => asOwn(await physcad.features.list());
+const hasDraft = (features) => features.includes('"draft":true');
+// How often in a row it was gone as soon as it showed, as when Undo changes what's picked before it's done. It's tried again, but not for ever.
+let lost = 0;
 const modelNow = async () => {
   const { timeline } = await physcad.commands.run("document.get", {}, { docId: home });
-  return JSON.stringify(timeline.map(({ state, message, bodies, ...rest }) => rest));
+  return JSON.stringify(timeline.filter((f) => !f.params?.draft).map(({ state, message, bodies, ...rest }) => rest));
 };
 let draftId = null, showing = null, stale = false, previewing = null, unseen = 0, working = false;
 const isDraft = (p) => !!draftId && !!p.body && (p.body === draftId || p.body.startsWith(`${draftId}:`) || p.body.startsWith(`${draftId}.`));
@@ -1043,7 +1050,7 @@ async function whereIs(plane) {
   const { timeline } = await physcad.commands.run("document.get", {}, { docId: home });
   return timeline.find((f) => f.id === plane);
 }
-let framed = {}; // the axes of a sketch on the plane picked last: { key, frame }
+let framed = {}; // the axes of a sketch on the plane picked last: { key, frame }. Getting them takes the preview away
 async function wanted() {
   if (!chosen()) return null;
   if (!sketching()) return onPicked() ? geometry.length ? placing() : null : held ? null : onOrigin();
@@ -1055,45 +1062,44 @@ async function wanted() {
   const picking = $("plane").value === "pick", plane = picking ? !left && pickedPlane() : $("plane").value;
   if (!plane || (held && !picking)) return null;
   const key = JSON.stringify([home, plane, picking && await whereIs(plane)]);
+  if (framed.key !== key) showing = null;
   if (framed.key !== key) framed = { key, frame: await physcad.commands.run("sketchFrame", { plane }, { docId: home }) };
   return framed.frame && { frame: framed.frame };
 }
-// Taking the draft away undoes what was picked since, which mustn't be taken for picking it again.
-let ending = false;
-async function endPreview() {
-  ending = true;
-  try { await physcad.commands.run("extrusionPreview", {}, { docId: home }); }
-  finally { setTimeout(() => { ending = false; if (sketching()) preview(); }, 150); }
+function forget() {
   draftId = showing = model = own = null;
   unseen = 0;
+}
+async function endPreview() {
+  if (!tool) await physcad.features.endPreview(); // a tool took it away, and shows its own
+  forget();
 }
 function preview(again = false) {
   if (editing) return previewEdit();
   if (working) return;
   if (again) showing = null;
   stale = true;
+  if (tool) return; // PhysCAD shows one preview at a time, and this would take the tool's away: shown once it's put down
   // One at a time; what changed meanwhile is shown next, all at once.
   previewing ??= (async () => {
     let doc;
     await null; // or, with nothing to do, it would be over before `previewing` is set
     try {
-      while (stale) {
+      while (stale && !tool) {
         stale = false;
         doc = home;
         let place = await wanted();
-        if (!place && !draftId) continue;
-        // Undoing the draft would select again what was just deselected, and a sketch goes on what is selected.
-        if (!place && sketching() && !held) place = { hide: true };
         if (!place) { await endPreview(); continue; }
         const args = { ...read(), ...place }, key = JSON.stringify(args);
         // Selecting something else changes nothing here, unless it's what is placed on that changed.
         if (key === showing && draftId && !onPicked() && !place.sketch) continue;
-        const { id, missing } = await physcad.commands.run("extrusionPreview", args, { docId: home });
+        const { id, missing, lost: gone } = await physcad.commands.run("extrusionPreview", args, { docId: home });
         showing = key;
         draftId = id;
         unseen = missing;
-        model = id && await modelNow();
-        own = id && await ownNow();
+        model = id || gone ? await modelNow() : null;
+        own = id || gone ? await ownNow() : null;
+        lost = own && !hasDraft(own) ? lost + 1 : 0;
       }
     } catch (e) {
       // Refused because another document is in front now: the list is about to start again for that one.
@@ -1295,7 +1301,7 @@ function picked(list) {
   if (pickable()) pickLines();
   framed = {}; // a face may have moved since
   layout();
-  if (!ending) addPicked();
+  addPicked();
 }
 physcad.events.on("selectionChanged", (e) => picked(e.picks));
 
@@ -1344,7 +1350,6 @@ async function create(place, opts) {
 async function insert() {
   const existing = $("target").value === "existing", loops = profileLoops();
   const ends = loops.flat().flatMap((c) => c.line ?? (c.arc ? [c.arc[0], c.arc[2]] : []));
-  // Read before the preview goes: undoing it can change what is selected.
   const args = {
     ...read(),
     curves: loops.flat(),
@@ -1355,7 +1360,7 @@ async function insert() {
       ? { sketch: pickedPoints()[0].sketch, points: pickedPoints().map((p) => p.ref) }
       : { plane: $("plane").value === "pick" ? pickedPlane() : $("plane").value }),
   };
-  if (draftId) await endPreview(); // a step of its own, as for a body
+  await endPreview();
   await physcad.commands.run("extrusionSketch", args);
   picks = []; // so a second click doesn't put another profile on the same points
   held = true;
@@ -1397,8 +1402,7 @@ make.addEventListener("click", () => busy(async () => {
   if (sketching()) return insert();
   if (editing) return update();
   if (onPicked() && (await physcad.document.current()).id !== home) { addPicked(); throw new Error("The geometry was picked in another document: pick it again"); }
-  // The draft goes first, in a step of its own: undoing the extrusions mustn't bring it back.
-  if (draftId) await endPreview();
+  await endPreview();
   let group;
   if (onPicked()) group = await create(placing(), { docId: home }); // the picks are that document's
   // XY is how an extrusion is built, so needs no placing.

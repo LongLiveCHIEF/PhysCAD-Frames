@@ -16,8 +16,10 @@ when nothing is picked to place on or the panel is closed.
 - After a body is made on the origin or a sketch is drawn, and after switching to another document, it comes back with
   the next change in the panel or the next pick.
 - A body on a curved face can't be previewed, but Create works there.
-- The preview is a body called *Preview* in the document: don't save while it shows, or it is saved too (opening the
-  panel again removes it).
+- While one of PhysCAD's own tools is in use, the preview is away. It comes back once you put the tool down.
+- The preview is only shown: it isn't saved with the document and isn't a step for Undo. (Version 1.0 could leave a body called
+  *Preview* in a document saved while it showed. Opening the panel in that document deletes it.)
+- It takes PhysCAD 0.9.52 or later. In an earlier one, everything but this preview works.
 
 ## Extrusion options
 

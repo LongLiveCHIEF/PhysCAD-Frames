@@ -207,9 +207,10 @@ declare namespace PhysCAD {
     ui: {
       /** A button in the top bar for one of its commands ("ui" permission). `icon`: an .svg in the package (default: the plugin's icon). */
       addToolbarButton(b: { command: string; tip?: string; icon?: string; iconDark?: string;
-        items?: { command: string; label?: string; icon?: string; iconDark?: string }[] }): Promise<{ command: string }>;
+        items?: { command: string; label?: string; tip?: string; icon?: string; iconDark?: string }[] }): Promise<{ command: string }>;
       /** True if addToolbarButton supports a hover menu. Absent on older hosts. */
       readonly supportsToolbarItems?: true;
+      readonly supportsToolbarItemTips?: true;
       /** Open one of plugin.json's "ui" panels ("ui" permission). */
       openPanel(id: string): Promise<true>;
       closePanel(id: string): Promise<true>;
@@ -291,8 +292,10 @@ declare namespace PhysCAD {
      * built by the kind's build script in PhysCAD's engine. add and update are one undo step each.
      */
     features: {
-      /** Add one (at the timeline marker) from these params (plain JSON, 64 KB at most): its id. */
-      add(kind: string, params: Record<string, unknown>, opts?: DocOptions): Promise<string>;
+      /** Supports previewing a new feature before committing it. */
+      readonly supportsAddPreview?: true;
+      /** Add at the timeline marker. Preview returns a temporary ID for preview updates only. */
+      add(kind: string, params: Record<string, unknown>, opts?: DocOptions & {preview?: boolean}): Promise<string>;
       /** Change one of this plugin's features. `preview`: show it without keeping it (while a value is dragged); the next update without it sets it. */
       update(id: string, params: Record<string, unknown>, opts?: { preview?: boolean } & DocOptions): Promise<string>;
       /** Take a preview away (the model as it was). Closing the panel does it too. */

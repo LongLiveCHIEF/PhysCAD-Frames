@@ -29,7 +29,7 @@ beforeEach(() => {
       features: {
         add: async (kind, params) => { const id = `f${next++}`; features.set(id, { id, name: `Frame ${id}`, params: plain(params) }); addBody(id); return id; },
         get: async (id) => ({ ...features.get(id), error: null }),
-        list: async () => [...features.values()],
+        endPreview: async () => true, list: async () => [...features.values()],
       },
       document: { current: async () => ({ id: "d1" }) }, storage: { set: async () => {} }, events: { on() {} }, ui: { addToolbarButton() {} },
     },

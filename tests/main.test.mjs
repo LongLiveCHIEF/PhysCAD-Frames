@@ -23,7 +23,7 @@ beforeEach(async () => {
         add: async (kind, params) => { const id = `f${features.size + 1}`; features.set(id, plain({ id, kind, params })); return id; },
         update: async (id, params) => { features.get(id).params = plain(params); return id; },
         get: async (id) => ({ ...features.get(id), error: buildError }),
-        list: async () => [...features.values()],
+        list: async () => [...features.values()], endPreview: async () => true, supportsAddPreview: true,
       },
       document: { current: async () => ({ id: "d1" }) },
       storage: { set: async (key, value) => { stored[key] = plain(value); } },
@@ -157,8 +157,8 @@ test("each pick can have an orientation of its own, but not a reference point, i
     const rounded = (v) => v.map((c) => Math.round(c * 1e9) / 1e9 + 0);
     assert.deepEqual(own.map((p) => [rounded(p.o), rounded(p.z), rounded(p.x)]), [[[300, 0, 0], [1, 0, 0], [0, 1, 0]], [[100, 50, 0], [0, 0, 1], [0, 1, 0]]]);
   };
-  const { id } = plain(await commands.extrusionPreview.run(args));
-  check(features.get(id).params.poses);
+  await commands.extrusionPreview.run(args);
+  check([...features.values()].at(-1).params.poses);
   features.clear();
   const { ids } = await generate(args);
   check(ids.map((made) => { const { poses: [pose], ...own } = features.get(made).params; return { ...pose, ...own }; }));
