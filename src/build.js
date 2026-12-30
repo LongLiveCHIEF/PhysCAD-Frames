@@ -379,10 +379,6 @@ function extrusion(params, api) {
 // Previews have the profiles in them once, in `shared`, and its index wherever one is used.
 function build(params, api) {
   const whole = (v) => (typeof v === "number" ? params.shared[v] : v);
-  // A draft with nowhere to go is hidden. A feature must have a body, so it's one too small to see.
-  if (params.draft && !params.poses.length) {
-    return { bodies: [{ id: "extrusion", name: "Preview", solid: { op: "cylinder", r: 0.005, h: 0.01, move: [0, 0, 0] } }] };
-  }
   const poses = params.poses?.length ? params.poses : [null];
   return {
     bodies: poses.map((pose, i) => {

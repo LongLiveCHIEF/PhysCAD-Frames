@@ -25,7 +25,7 @@ beforeEach(async () => {
         add: async (kind, params) => { const id = `f${next++}`; features.push(plain({ id, type: "plugin", params })); return id; },
         update: async (id, params, opts) => { if (opts?.preview) previews.push(plain(params)); else find(id).params = plain(params); return id; },
         get: async (id) => ({ ...find(id), error: fails(find(id).params) ? "no" : null }),
-        endPreview: async () => true, list: async () => features.filter((f) => f.type === "plugin"),
+        supportsAddPreview: true, endPreview: async () => true, list: async () => features.filter((f) => f.type === "plugin"),
       },
       document: { current: async () => ({ id: "d" }) }, storage: { get: async () => null, set: async () => {} },
       events: { on() {} }, ui: { addToolbarButton() {}, toast: async (text) => { toasts.push(text); } },

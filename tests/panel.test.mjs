@@ -44,7 +44,7 @@ load("src/main.js", { TextDecoder, setInterval() {}, physcad: {
   storage: { get: async () => null, set: async () => {} }, events: { on() {} }, ui: { addToolbarButton() {} },
 } });
 
-let $, ask, commands, sketches, stored, toasts, tick, timers, events;
+let $, ask, commands, sketches, stored, toasts, tick, timers, events, ended = 0;
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
 async function open() {
   const elements = {};
@@ -80,9 +80,9 @@ async function open() {
     physcad: {
       units: () => "mm", panel: {}, events: { on: (name, fn) => { (events[name] ??= []).push(fn); } },
       storage: { get: async (k) => stored[k], set: async (k, v) => { stored[k] = plain(v); } },
-      ui: { toast: async (text) => { toasts.push(text); }, workspace: async () => "model" },
+      ui: { toast: async (text) => { toasts.push(text); }, workspace: async () => ask.workspace ?? "model" },
       model: { selection: async () => ({ selection: plain(ask.selected ?? []) }) }, document: { current: async () => ({ id: "d1" }) },
-      features: { list: async () => plain(ask.features?.() ?? []), endPreview: async () => {} },
+      features: { list: async () => plain(ask.features?.() ?? []), endPreview: async () => { ended++; } },
       commands: { run: async (id, args = {}) => { commands.push([id, plain(args)]); return plain((await answers[id]?.(args)) ?? null); } },
     },
   });
@@ -468,15 +468,73 @@ test("while a preview shows and geometry is picked, no command runs on a timer: 
 
 test("a preview is shown again once the model has changed under it", async () => {
   let list = drafted(100), timeline = "a";
-  ask = { extrusionPreview: () => ({ id: "f9", missing: 0 }), features: () => list, "document.get": () => ({ timeline: [{ id: timeline, params: { draft: true } }] }) };
+  ask = { extrusionPreview: () => ({ id: "f9", missing: 0 }), features: () => list, "document.get": () => ({ timeline: [{ id: timeline }, ...list] }) };
   await open();
   await choose("group0", "Aluminum extrusion");
   let before = previews();
-  list = drafted(50); timeline = "b"; // back to its first settings
+  list = []; // any change to the model takes it away
   await tick(); await settle();
   assert.equal(previews(), before + 1);
+  list = drafted(100);
+  await tick(); await settle();
   before = previews();
   timeline = "c"; // something else was changed, with a tool
+  for (const fn of events.toolChanged) fn({ tool: null });
+  await settle();
+  assert.equal(previews(), before + 1);
+});
+
+test("a preview that's gone as soon as it shows is asked for again, but not for ever", async () => {
+  let list = [];
+  ask = { extrusionPreview: () => ({ id: null, missing: 0, lost: true }), features: () => list, "document.get": () => ({ timeline: [] }) };
+  await open();
+  await choose("group0", "Aluminum extrusion");
+  const before = previews();
+  for (let i = 0; i < 6; i++) { await tick(); await settle(); }
+  assert.equal(previews(), before + 2);
+  ask.extrusionPreview = () => { list = drafted(100); return { id: "f9", missing: 0 }; };
+  await open();
+  await choose("group0", "Aluminum extrusion");
+  list = [];
+  await tick(); await settle();
+  assert.equal(list.length, 1);
+});
+
+test("a preview comes back in an open sketch too, as after dragging a point, but not in CAM or a drawing", async () => {
+  let list = [];
+  ask = { extrusionPreview: () => { list = drafted(100); return { id: "f9", missing: 0 }; }, features: () => list, "document.get": () => ({ timeline: [] }) };
+  await open();
+  await choose("group0", "Aluminum extrusion");
+  for (const [workspace, shown] of [["sketch", 1], ["cam", 0], ["drawing", 0], ["model", 1]]) {
+    ask.workspace = workspace;
+    list = [];
+    await tick(); await settle();
+    assert.equal(list.length, shown, workspace);
+  }
+});
+
+test("a preview that shows later than asked for is still taken away", async () => {
+  let list = [];
+  ask = { extrusionPreview: () => ({ id: null, missing: 0, lost: true }), features: () => list, "document.get": () => ({ timeline: [] }) };
+  await open();
+  await choose("group0", "Aluminum extrusion");
+  list = drafted(100);
+  const before = previews();
+  await tick(); await settle();
+  assert.equal(previews(), before); // it's the one asked for
+  ended = 0;
+  await choose("on", "picked"); // nothing is
+  assert.equal(ended, 1);
+});
+
+test("no preview is asked for while a tool is in use, as it would take the tool's away: it shows once that's put down", async () => {
+  ask = { extrusionPreview: () => ({ id: "f9", missing: 0 }), features: () => drafted(100) };
+  await open();
+  await choose("group0", "Aluminum extrusion");
+  const before = previews();
+  for (const fn of events.toolChanged) fn({ tool: "primitive" });
+  await choose("bodyPlane", "XZ");
+  assert.equal(previews(), before);
   for (const fn of events.toolChanged) fn({ tool: null });
   await settle();
   assert.equal(previews(), before + 1);

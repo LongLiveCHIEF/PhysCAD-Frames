@@ -1063,7 +1063,7 @@ const settled = (whole) => {
 async function endTrial() {
   if (!(await triedFrames()).length) return;
   await physcad.features.endPreview();
-  // As in endDraft: past the things picked since, but not past a change to the model, and not with a tool in use.
+  // Picking things is undone a step at a time too: past the things picked since, but not past a change to the model, and not with a tool in use.
   if (!tool) {
     const before = await wholeDocument();
     let steps = 0;
@@ -1360,56 +1360,33 @@ physcad.commands.register({
   },
 });
 
-// ---- The panel's preview: a draft feature, changed with previews that Undo doesn't see, and undone when
-// it's no longer wanted. (PhysCAD can only preview changes to a feature that is in the document.)
+// ---- The panel's preview: a feature that shows but isn't in the document (a draft). PhysCAD takes it away by itself when the model
+// changes, Undo is used, a tool starts, another document comes in front or the panel closes.
 const drafts = async () => (await physcad.features.list()).filter((f) => f.params.draft).map((f) => f.id);
 const wholeDocument = async () => JSON.stringify(await physcad.commands.run("document.getJson", {}));
-// What there is besides drafts: undoing a draft mustn't take any of it along.
-const others = (whole) => {
-  const { features, components } = JSON.parse(JSON.parse(whole).json);
-  return JSON.stringify([features.filter((f) => !f.params?.draft), components]);
-};
 let tool = null; // PhysCAD's tool in use
 physcad.events.on("toolChanged", (e) => { tool = e.tool; });
-async function endDraft() {
-  if (!(await drafts()).length) return;
-  await physcad.features.endPreview();
-  // Undo would put a tool in use down, or take back a step of it.
-  if (tool) { for (const id of await drafts()) await physcad.commands.run("timeline.delete", { id }); return; }
-  // Picking things is undone a step at a time too: go back past that, but not past a change to the model.
-  const before = await wholeDocument();
-  let steps = 0;
-  while (steps < 200) {
-    const { canUndo } = await physcad.commands.run("edit.undo", {}).catch(() => ({ canUndo: false }));
-    steps++;
-    const now = await wholeDocument();
-    if (!(await drafts()).length && others(now) === others(before)) return;
-    if (!canUndo || now !== before) break;
+// Up to version 1.0 the preview was a real feature, so a document saved while it showed has one in it. Looked for once in each document.
+const looked = new Set();
+async function deleteSavedDrafts() {
+  const { id: doc } = await physcad.document.current();
+  if (looked.has(doc)) return;
+  if ((await drafts()).length) {
+    const { features } = await readDocument(); // this hasn't what is only shown
+    for (const f of features) if (f.params?.draft) await physcad.commands.run("timeline.delete", { id: f.id });
   }
-  // Something else was done since, or it was left from before: put all that back, and delete it instead.
-  while (steps--) await physcad.commands.run("edit.redo", {}).catch(() => {});
-  for (const id of await drafts()) await physcad.commands.run("timeline.delete", { id });
+  looked.add(doc);
 }
-// One at a time: the panel may close while a draft is being shown, and one added while Create runs would be part of its Undo step.
+// One at a time: PhysCAD shows one preview, and one asked for while Create runs would be gone with its next change.
 let drafting = Promise.resolve();
 const inTurn = (fn) => (drafting = drafting.catch(() => {}).then(fn));
 
-// Takes away a draft that's still there without the panel. Closing it does that at once, but not when the plugin was
-// stopped or loaded again, or another document is in front: then it's done once that one is back.
-let panelOpen = false, tidying = null, busy = false;
-const drafted = new Set(); // the documents that may have a draft
-async function tidy() {
-  if (panelOpen || !drafted.size) { clearInterval(tidying); tidying = null; return; }
-  tidying ??= setInterval(tidy, 1000);
-  if (busy) return;
-  busy = true;
-  try {
-    const { id: doc } = await physcad.document.current();
-    if (drafted.has(doc)) await physcad.commands.run("extrusionPreview", { closed: true }, { docId: doc });
-  } catch { /* no document is open, or another came in front: tried again */ }
-  finally { busy = false; }
-}
-physcad.events.on("panelOpened", ({ panel }) => { if (panel === "panel") panelOpen = true; });
+let panelOpen = false;
+physcad.events.on("panelOpened", ({ panel }) => {
+  if (panel !== "panel") return;
+  panelOpen = true;
+  inTurn(deleteSavedDrafts).catch(() => {}); // no document is open, say
+});
 physcad.commands.register({
   id: "extrusionPreview",
   title: "Aluminum Extrusion Preview",
@@ -1421,18 +1398,14 @@ physcad.commands.register({
       frame: { type: "object", description: "A new sketch's axes, as sketchFrame gives them" },
       sketch: { type: "string" },
       points: { type: "array", items: { type: "object" } },
-      hide: { type: "boolean", description: "Show nothing for now, without the undo that taking it away takes" },
-      closed: { type: "boolean", description: "Take it away, unless the panel is open" },
     },
   },
   run: (args) => inTurn(async () => {
-    if (args.closed && panelOpen) return { id: null, missing: 0 };
-    const doc = (await physcad.document.current()).id;
-    drafted.add(doc); // before it's shown, in case that fails halfway
+    await deleteSavedDrafts();
     const shown = await showDraft(args);
-    if (!shown.id && !(await drafts()).length) drafted.delete(doc);
-    else if (!panelOpen) tidy(); // it closed meanwhile
-    return shown;
+    if (!shown.id || panelOpen) return shown;
+    await physcad.features.endPreview(); // it closed meanwhile
+    return { ...shown, id: null };
   }),
 });
 // The axes a new sketch gets on a face or construction plane: only PhysCAD knows, so one is made and undone.
@@ -1484,23 +1457,19 @@ async function bodyPoses(params, args) {
     return pose && { ...pose, length: own.length, along: own.along, reference: own.reference, ...(trims.length ? { trims } : {}) };
   });
 }
+/** `id` is the preview's in the model, which can be another each time: null if nothing shows. `lost`: PhysCAD took it away at once. */
 async function showDraft(given) {
+  if (!physcad.features.supportsAddPreview) return { id: null, missing: 0 }; // an older PhysCAD, which would really add it
   const args = await withSection(given);
-  if (args.hide) {
-    const [id = null] = await drafts();
-    if (id) await physcad.features.update(id, { ...checked(args), poses: [], draft: true }, { preview: true });
-    return { id, missing: 0 };
-  }
   const sketched = args.frame || args.sketch;
-  if (!sketched && !args.picks?.length) { await endDraft(); return { id: null, missing: 0 }; }
+  if (!sketched && !args.picks?.length) { await physcad.features.endPreview(); return { id: null, missing: 0 }; }
   const params = checked(args), all = sketched ? await sketchPoses(args) : await bodyPoses(params, args);
   const poses = all.filter(Boolean).slice(0, 100);
-  if (!poses.length) { await endDraft(); return { id: null, missing: all.length }; }
-  const draft = compact({ ...params, poses, draft: true });
-  let [id] = await drafts();
-  if (id) await physcad.features.update(id, draft, { preview: true });
-  else id = await physcad.features.add("extrusion", draft);
-  return { id, missing: all.length - poses.length };
+  if (!poses.length) { await physcad.features.endPreview(); return { id: null, missing: all.length }; }
+  // This replaces the one that shows. What it returns is only for changing the preview: its bodies go by the feature's own id.
+  await physcad.features.add("extrusion", compact({ ...params, poses, draft: true }), { preview: true });
+  const [id = null] = await drafts();
+  return { id, missing: all.length - poses.length, ...(id ? {} : { lost: true }) };
 }
 
 // ---- Picking any line of a sketch that isn't open. With PhysCAD's usual selection filter, a click on a line of a closed
@@ -1574,15 +1543,10 @@ physcad.commands.register({
 physcad.events.on("panelClosed", ({ panel }) => {
   if (panel !== "panel") return;
   panelOpen = false;
-  tidy();
   physcad.commands.run("pickLines", { on: false }).catch(() => {});
 });
-// The plugin was stopped, or loaded again, with a draft showing, or trims being tried.
+// The plugin was stopped, or loaded again, with trims being tried.
 mayBeTried().catch(() => {});
-(async () => {
-  drafted.add((await physcad.document.current()).id);
-  tidy();
-})().catch(() => {});
 
 // Adds an extrusion at the origin along +Z, or one jointed to each thing picked (`picks`) or, given
 // `id`, changes one. `preview` shows a change without keeping it.
@@ -1636,7 +1600,7 @@ physcad.commands.register({
     }
     if (args.group && args.group !== "new") groupById((await readGroups()).groups, args.group);
     if (args.picks) {
-      await endDraft();
+      await physcad.features.endPreview();
       const ids = await place(params, args);
       await physcad.storage.set("last", params);
       return { ids, ...(await groupNew(ids, args)), ...params };

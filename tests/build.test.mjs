@@ -170,12 +170,6 @@ test("each pose gives a body with its own id, place and length", () => {
   assert.equal(blankOf(made[1].solid.solids[0]).move[2], -125);
 });
 
-test("a preview with nowhere to go is still a body, as a feature must have one", () => {
-  const made = bodies({ draft: true, poses: [] });
-  assert.equal(made.length, 1);
-  assert.equal(made[0].name, "Preview");
-});
-
 test("each of the preview's bodies has a reference point of its own", () => {
   const pose = { o: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
   const [own, shared] = bodies({ draft: true, reference: [10, 0], poses: [{ ...pose, reference: [-10, 10] }, pose] });
