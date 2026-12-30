@@ -465,6 +465,8 @@ async function placements(params, { picks, edgePoint, direction = "out", turn = 
     // What it was placed on is kept with it, so that can be changed later. A face beside an edge or corner says which way is out.
     const beside = ["edge", "vertex"].includes(pick.type) ? picks.filter((p) => p.type === "face" && p.body === pick.body).map(({ orient: _, ...p }) => p) : [];
     const placed = { picks: [pick, ...beside], direction: orient.direction, turn: orient.turn, ...(matchLength ? { matchLength } : {}), ...(edgePoint ? { edgePoint } : {}) };
+    // Where that puts its joint, to tell what is changed in the joint by hand from it: see followed().
+    if (target.offset) placed.joint = { offset: target.offset, turn: orient.turn + target.turn };
     return { target, own: { ...checked({ ...params, reference, along, length: matched || params.length }), placed } };
   });
 }
@@ -485,6 +487,14 @@ const jointOn = (id, { b, offset, turn: extra = 0, orient: { direction, turn } }
   a: { at: "fixed", body: id, local: true, frame: { o: [0, 0, 0], ...DIRECTIONS[direction] } },
   ...(offset?.some(Boolean) ? { offset } : {}), ...(turn + extra ? { turn: turn + extra } : {}),
 });
+/** The offset and turn of a frame's joint once it follows what it's on (target): moved by as much as that moved, so what was set by hand stays.
+ * was: where the plugin put the joint before (placed.joint). On a face or an edge itself that is no offset at all. */
+function followed(joint, target, was) {
+  const { offset: at = [0, 0, 0], turn: to = 0 } = jointOn(null, target), { offset = [0, 0, 0], turn = 0 } = joint;
+  // On a sketch, frames of version 1.0 don't have it. Its lines are in the face, so at least a height over that was set by hand.
+  const from = was ?? (target.offset ? { offset: [offset[0], offset[1], 0], turn } : { offset: at, turn: target.orient.turn });
+  return { offset: at.map((v, i) => Math.round((v + offset[i] - from.offset[i]) * 1e6) / 1e6 + 0), turn: to + turn - from.turn };
+}
 const addFeature = async (feature, index) => (await physcad.commands.run("edit.applyOps", { ops: [{ op: "addFeature", feature, ...(index === undefined ? {} : { index }) }] })).results[0].id;
 async function checkFeature(id) {
   const { state, message } = (await physcad.model.document()).timeline.find((f) => f.id === id);
@@ -791,7 +801,8 @@ async function onlyPlace(params, args) {
 }
 
 // What its corners make of its ends is left out: joinFrames sees to that after, once all that changes is in place.
-async function changeFrame(params, args) {
+// following: it's only to follow what it's on, and keeps what was set by hand in its joint.
+async function changeFrame(params, args, following = false) {
   const { id, picks } = args, { features } = await readDocument();
   // As it is in the document: features.get gives a preview's settings while one shows.
   const old = features.find((f) => f.id === id)?.params;
@@ -805,15 +816,16 @@ async function changeFrame(params, args) {
   }
   const { target, own: placed } = await onlyPlace(params, args), joint = jointOf(features, id), pose = poseOn(target);
   const own = withCuts(withCorners(placed, old.corners, []), await recut(old.cuts, placed, pose, features, id));
+  const on = target.b && { ...jointOn(id, target), ...(following && joint ? followed(joint, target, old.placed?.joint) : {}) };
   const back = [];
   const move = async (group) => { // group: where the first group it's in is in the timeline
     back.push(() => physcad.features.update(id, old));
     await updateCut(id, target.b ? own : { ...own, poses: [pose] });
     const { error } = await physcad.features.get(id);
     if (error) throw new Error(error);
-    const at = (f) => features.findIndex((x) => x.id === f), on = target.b && (target.b.face ?? target.b.edge).body;
-    if (joint && target.b && at(featureOf(on)) < at(joint.id)) {
-      const { a, b, offset = [0, 0, 0], turn = 0 } = jointOn(id, target);
+    const at = (f) => features.findIndex((x) => x.id === f), body = target.b && (target.b.face ?? target.b.edge).body;
+    if (joint && target.b && at(featureOf(body)) < at(joint.id)) {
+      const { a, b, offset = [0, 0, 0], turn = 0 } = on;
       back.push(() => physcad.commands.run("timeline.edit", { id: joint.id, patch: { a: joint.a, b: joint.b, offset: joint.offset ?? [0, 0, 0], turn: joint.turn ?? 0 } }));
       await physcad.commands.run("timeline.edit", { id: joint.id, patch: { a, b, offset, turn } });
       await checkFeature(joint.id);
@@ -826,7 +838,7 @@ async function changeFrame(params, args) {
       if (target.b) {
         // Before its group, unless what it's placed on comes later.
         const { features: now } = await readDocument(), before = group === undefined ? undefined : now.findIndex((f) => f.id === features[group].id);
-        const added = await addFeature(jointOn(id, target), now.findIndex((f) => f.id === featureOf(on)) < before ? before : undefined);
+        const added = await addFeature(on, now.findIndex((f) => f.id === featureOf(body)) < before ? before : undefined);
         back.push(() => physcad.commands.run("timeline.delete", { id: added }));
         await checkFeature(added);
       }
@@ -852,7 +864,7 @@ async function changeFrame(params, args) {
 //     bounds  true: only if the face itself goes all the way through the frame; otherwise it's as if it went on in all directions
 //     seen    where the target was when last looked at: { at, normal, around? }, or { at, dir } for an edge. It's used while the target can't be found
 // trim is what build.js cuts: { tools, on } by frames (see carved() there; on: where this frame was then), otherwise as in `trims`; null: nothing now.
-// PhysCAD doesn't say when something moves, so they're brought up to date whenever frames are changed here, or with frameTrimsRefresh.
+// PhysCAD doesn't say when something moves, so they're brought up to date whenever frames are changed here, or with frameTrimsRefresh or framesRefresh.
 const TARGETS = { face: ["body", "face"], edge: ["body", "edge"], plane: ["plane"] };
 function checkedTarget(target) {
   const keys = Object.hasOwn(TARGETS, target?.type ?? "") && TARGETS[target.type];
@@ -1282,6 +1294,35 @@ physcad.commands.register({
   params: { type: "object", properties: { host: { type: "string" }, items: { type: "array", items: { type: "object" } }, ...ORDERED }, required: ["host", "items"] },
   run: ({ host, items, ...corners }) => previewFrames(host, items, corners),
 });
+async function updateFrames({ items, group, corner, order }, following = false) {
+  const all = await Promise.all(items.map(withSection)), params = all.map(checked), ids = []; // nothing is changed if one is wrong
+  if (group) groupById((await readGroups()).groups, group);
+  for (const [i, item] of all.entries()) if (item.picks) await (item.id ? onlyPlace : placements)(params[i], item);
+  const { features } = await readDocument();
+  if (corner) {
+    checkedCorner(corner);
+    if (checkedOrder(order, items).some((id) => typeof id === "string" && !features.some((f) => f.id === id && f.params))) throw new Error(physcad.tx("That extrusion isn't in the model any more"));
+  }
+  const sets = corner ? [] : setsOf(items.map((item) => item.id), features), made = new Map();
+  await physcad.features.endPreview();
+  try {
+    for (const [i, item] of all.entries()) {
+      if (item.id) { await changeFrame(params[i], item, following); continue; }
+      const own = await place(params[i], { ...item, corner: undefined });
+      made.set(i, own[0]);
+      ids.push(...own);
+    }
+    if (corner) sets.push({ type: corner, ids: order.map((k) => (typeof k === "number" ? made.get(k) : k)) });
+    for (const { type, ids: joined } of sets) await joinFrames(joined, type);
+    await refreshCuts();
+    if (group && ids.length) await changeGroup(group, { add: ids });
+  } catch (e) {
+    // New ones are made again when it's tried again.
+    for (const id of ids) await deleteFrame(id).catch(() => {});
+    throw e;
+  } finally { await tidyTiles([group], items.map((item) => item.id)); }
+  return { ids };
+}
 physcad.commands.register({
   id: "framesUpdate",
   title: "Change Frames",
@@ -1291,35 +1332,76 @@ physcad.commands.register({
     properties: { items: { type: "array", items: { type: "object" } }, group: { type: "string", description: "The frame group (an id from frameGroups) new ones go in" }, ...ORDERED },
     required: ["items"],
   },
-  run: async ({ items, group, corner, order }) => {
-    const all = await Promise.all(items.map(withSection)), params = all.map(checked), ids = []; // nothing is changed if one is wrong
-    if (group) groupById((await readGroups()).groups, group);
-    for (const [i, item] of all.entries()) if (item.picks) await (item.id ? onlyPlace : placements)(params[i], item);
-    const { features } = await readDocument();
-    if (corner) {
-      checkedCorner(corner);
-      if (checkedOrder(order, items).some((id) => typeof id === "string" && !features.some((f) => f.id === id && f.params))) throw new Error(physcad.tx("That extrusion isn't in the model any more"));
-    }
-    const sets = corner ? [] : setsOf(items.map((item) => item.id), features), made = new Map();
-    await physcad.features.endPreview();
-    try {
-      for (const [i, item] of all.entries()) {
-        if (item.id) { await changeFrame(params[i], item); continue; }
-        const own = await place(params[i], { ...item, corner: undefined });
-        made.set(i, own[0]);
-        ids.push(...own);
-      }
-      if (corner) sets.push({ type: corner, ids: order.map((k) => (typeof k === "number" ? made.get(k) : k)) });
-      for (const { type, ids: joined } of sets) await joinFrames(joined, type);
-      await refreshCuts();
-      if (group && ids.length) await changeGroup(group, { add: ids });
-    } catch (e) {
-      // New ones are made again when it's tried again.
-      for (const id of ids) await deleteFrame(id).catch(() => {});
-      throw e;
-    } finally { await tidyTiles([group], items.map((item) => item.id)); }
-    return { ids };
+  run: (args) => updateFrames(args),
+});
+
+// ---- Following what frames are placed on. A joint keeps a frame on its body, but nothing in PhysCAD tells a plugin that a sketch or a length
+// has changed. So frames are placed again on what is kept in `placed`: those of a sketch when that's closed, and all of them with framesRefresh.
+/** Whether a frame isn't where, or as long as, what it's placed on says now. It throws if that's gone. */
+async function isBehind({ id, params }, features) {
+  const { target, own } = await onlyPlace(checked(params), { ...params.placed, id }), off = (a, b) => Math.abs(a - b) > 1e-4;
+  if (off(own.length, params.length)) return true;
+  const joint = jointOf(features, id), pose = poseOn(target), was = params.poses?.[0] ?? HOME;
+  if (!target.b) return !!joint || ["o", "x", "y", "z"].some((k) => !near(pose[k], was[k]));
+  // One whose joint was deleted was let go on purpose. On anything but a sketch, the joint follows by itself.
+  if (!joint || !params.placed.picks[0].sketch) return false;
+  const { offset, turn } = followed(joint, target, params.placed.joint);
+  return ["body", "face"].some((k) => target.b.face[k] !== joint.b?.face?.[k]) || !near(offset, joint.offset ?? [0, 0, 0]) || off(Math.cos((turn - (joint.turn ?? 0)) * Math.PI / 180), 1);
+}
+physcad.commands.register({
+  id: "framesRefresh",
+  title: "Refresh Frames",
+  description: "Place frames again on the sketch lines and points, edges and faces they were placed on, where those are now, with the lengths taken from them, their corners and their trims. As one undo step. ids: the frames that changed. missed: those that couldn't be, as what they're on is gone, say: { id, name, why }. They stay as they are.",
+  params: {
+    type: "object",
+    properties: { sketches: { type: "array", items: { type: "string" }, description: "Only the frames placed on these sketches (feature ids), and what goes with them (default: all frames)" } },
+    additionalProperties: false,
   },
+  run: ({ sketches }) => inTurn(async () => {
+    const { features } = await readDocument(), mine = new Set((await physcad.features.list()).map((f) => f.id)), items = [], missed = [];
+    for (const f of features) {
+      const on = mine.has(f.id) && !f.suppressed && f.params?.placed?.picks?.[0];
+      if (!on || (sketches && !sketches.includes(on.sketch))) continue;
+      try { if (await isBehind(f, features)) items.push({ ...plainOwn(f.params), ...f.params.placed, id: f.id }); }
+      catch (e) { missed.push({ id: f.id, name: f.name, why: e.message }); }
+    }
+    const ids = items.map((item) => item.id);
+    if (items.length) await updateFrames({ items }, true);
+    else if (!sketches) {
+      await physcad.features.endPreview();
+      ids.push(...await refreshCuts());
+    }
+    return { ids, missed };
+  }),
+});
+// The sketches of a document as they were when one of them was opened, by the document's id. One can be left open while another document is in front.
+const drawn = new Map();
+const sketchesOf = (features) => new Map(features.filter((f) => f.type === "sketch").map((f) => [f.id, JSON.stringify(f)]));
+async function followSketches(workspace) {
+  const { id: doc } = await physcad.document.current(), was = drawn.get(doc);
+  if (workspace === "sketch") {
+    if (!was) drawn.set(doc, sketchesOf((await readDocument()).features));
+    return;
+  }
+  if (!was || workspace !== "model") return;
+  drawn.delete(doc);
+  const { features } = await readDocument(), now = sketchesOf(features);
+  // Others can have changed with it: those with its lines projected in them.
+  const sketches = [...was.keys()].filter((id) => now.get(id) !== was.get(id));
+  if (!features.some((f) => sketches.includes(f.params?.placed?.picks?.[0]?.sketch))) return;
+  if ((await triedFrames()).length) await physcad.commands.run("framesTrimBack", {}, { docId: doc });
+  const { missed } = await physcad.commands.run("framesRefresh", { sketches }, { docId: doc });
+  // Only what went just now: it was said before of any others.
+  const gone = missed.filter(({ id }) => {
+    const { sketch, id: entity, ref } = features.find((f) => f.id === id).params.placed.picks[0];
+    return JSON.parse(was.get(sketch)).entities?.some((e) => e.id === (entity ?? ref?.e));
+  });
+  if (gone.length) await physcad.ui.toast(notFollowed(gone), "warning");
+}
+const notFollowed = (missed) => physcad.tx(missed.length === 1 ? "{0} stayed as it was: {1}" : "{0} stayed as they were: {1}", missed.map((f) => f.name).join(", "), missed[0].why);
+let following = Promise.resolve(); // one at a time
+physcad.events.on("workspaceChanged", ({ workspace }) => {
+  following = following.then(() => followSketches(workspace)).catch((e) => physcad.ui.toast(e.message, "error")).catch(() => {});
 });
 
 // What an extrusion is placed on: { picks, direction, turn, matchLength }. One made before that was kept with it is looked up: an

@@ -3,7 +3,7 @@ import { beforeEach, test } from "node:test";
 import { load, plain } from "./load.mjs";
 
 // A stand-in for PhysCAD with a timeline: a sketch of two lines, a plate, and what the plugin adds.
-let commands, events, features, previews, steps, opened, broken, next;
+let commands, events, features, previews, steps, opened, broken, next, toasts, ran;
 const change = (id, patch) => { features = features.map((f) => (f.id === id ? { ...f, ...plain(patch) } : f)); };
 const add = (f) => { const id = `f${next++}`; features.push({ ...plain(f), id }); return id; };
 const answers = {
@@ -24,7 +24,7 @@ const answers = {
   "timeline.delete": ({ id }) => { features = features.filter((f) => f.id !== id); },
 };
 beforeEach(async () => {
-  commands = {}; events = {}; previews = []; steps = []; opened = 0; broken = false; next = 1;
+  commands = {}; events = {}; toasts = []; ran = []; previews = []; steps = []; opened = 0; broken = false; next = 1;
   features = [
     { id: "s", type: "sketch", entities: [{ id: "a", kind: "line", a: [0, 0], b: [300, 0] }, { id: "b", kind: "line", a: [300, 0], b: [300, 200] }] },
     { id: "plate", type: "box" },
@@ -33,7 +33,7 @@ beforeEach(async () => {
     setInterval: () => 1, clearInterval() {},
     physcad: {
       tx: (text) => text,
-      commands: { register: (def) => { commands[def.id] = def; }, run: async (id, args) => plain((await answers[id](plain(args))) ?? null) },
+      commands: { register: (def) => { commands[def.id] = def; }, run: async (id, args) => { ran.push(id); return plain((await (commands[id] ? commands[id].run(args) : answers[id](plain(args)))) ?? null); } },
       model: { document: async () => ({ bodies: features.filter((f) => f.type !== "joint"), components: [], timeline: features.map((f) => ({ ...f, state: broken && f.type === "joint" && !f.group ? "error" : "ok", message: "no" })) }) },
       features: {
         add: async (kind, params) => add({ type: "plugin", params }),
@@ -45,7 +45,7 @@ beforeEach(async () => {
       document: { current: async () => ({ id: "d" }) },
       storage: { get: async () => null, set: async () => {} },
       events: { on: (name, fn) => { (events[name] ??= []).push(fn); } },
-      ui: { addToolbarButton() {}, openPanel: async () => { opened++; }, workspace: async () => "model" },
+      ui: { addToolbarButton() {}, openPanel: async () => { opened++; }, toast: async (text) => { toasts.push(text); }, workspace: async () => "model" },
     },
   });
   await new Promise((done) => setTimeout(done));
@@ -207,4 +207,104 @@ test("selecting an extrusion doesn't open the panel", async () => {
   await select({ type: "face", body: id, face: "x" });
   await select({ type: "feature", id });
   assert.equal(opened, 0);
+});
+
+// ---- Following sketches.
+const settle = () => new Promise((done) => setTimeout(done, 20));
+const enter = async (workspace) => { for (const fn of events.workspaceChanged) fn({ workspace }); await settle(); };
+/** Changes the sketch while it's open. */
+const redraw = async (change) => { await enter("sketch"); change(features.find((f) => f.id === "s").entities); await enter("model"); };
+const widen = ([a, b]) => { a.b = [500, 0]; b.a = [500, 0]; b.b = [500, 200]; };
+
+test("closing a sketch puts the frames on its lines where those are now, at their length", async () => {
+  const { ids: [one, two] } = await generate({ picks: [line("a"), line("b")], direction: "flat", matchLength: true, corner: "miter" }), trims = paramsOf(one).trims;
+  const { ids: [set] } = await generate({ picks: [line("b")], direction: "flat", length: 55 });
+  await redraw(widen);
+  assert.deepEqual([one, two, set].map((id) => [paramsOf(id).length, paramsOf(id).poses[0].o]), [[500, [0, 0, 0]], [200, [500, 0, 0]], [55, [500, 0, 0]]]);
+  assert.deepEqual([paramsOf(one).corners.type, paramsOf(one).trims.length], ["miter", trims.length]);
+  assert.deepEqual([ran.filter((id) => id === "framesRefresh").length, toasts], [1, []]);
+});
+
+test("a sketch closed as it was, or opened and never closed, changes nothing", async () => {
+  const { ids: [id] } = await generate({ picks: [line("a")], direction: "flat", matchLength: true });
+  widen(features[0].entities); // while it's closed: nothing says so
+  await enter("model");
+  await redraw(() => {});
+  assert.deepEqual([paramsOf(id).length, ran.includes("framesRefresh")], [300, false]);
+  const { ids, missed } = await run("framesRefresh");
+  assert.deepEqual([ids, missed, paramsOf(id).length], [[id], [], 500]);
+  assert.deepEqual(await run("framesRefresh"), { ids: [], missed: [] });
+});
+
+test("a frame whose line is deleted stays as it was, which is said once, and the others follow", async () => {
+  const { ids: [one, two] } = await generate({ picks: [line("a"), line("b")], direction: "flat", matchLength: true });
+  features.find((f) => f.id === one).name = "Frame 1";
+  await redraw((all) => { widen(all); all.shift(); });
+  assert.deepEqual([paramsOf(one).length, paramsOf(two).poses[0].o], [300, [500, 0, 0]]);
+  assert.deepEqual(toasts.length, 1);
+  await redraw(([b]) => { b.b = [500, 250]; });
+  assert.deepEqual([toasts.length, paramsOf(two).length], [1, 250]);
+});
+
+test("frames on a body's face follow by their joint, and one whose joint was deleted is left alone", async () => {
+  const { ids: [one] } = await generate({ picks: [top] }), inspect = answers["inspect.body"];
+  answers["inspect.body"] = () => ({ id: "plate", faces: [{ ...inspect().faces[0], centroid: [50, 5, 10] }], edges: [] });
+  try { assert.deepEqual((await run("framesRefresh")).ids, []); } finally { answers["inspect.body"] = inspect; }
+  assert.equal(joints().length, 1);
+  features = features.filter((f) => f.type !== "joint");
+  assert.deepEqual((await run("framesRefresh")).ids, []);
+  assert.ok(paramsOf(one));
+});
+
+/** Runs a test with the sketch lying on top of the plate, whose center is at `center`. */
+async function onPlate(test) {
+  const get = answers["sketch.get"], inspect = answers["inspect.body"], plate = { center: [5, 5, 10] };
+  answers["sketch.get"] = (args) => ({ ...get(args), plane: { type: "face", face: { body: "plate", face: "top" } }, frame: { origin: [0, 0, 10], xDir: [1, 0, 0], normal: [0, 0, 1] } });
+  answers["inspect.body"] = () => ({ id: "plate", faces: [{ ...inspect().faces[0], centroid: plate.center }], edges: [] });
+  try { await test(plate); } finally { answers["sketch.get"] = get; answers["inspect.body"] = inspect; }
+}
+const byHand = (offset, turn) => change(joints()[0].id, { offset, ...(turn === undefined ? {} : { turn }) });
+
+test("an offset and a turn set by hand in the joint stay: the frame moves by as much as its line", () => onPlate(async (plate) => {
+  const { ids: [id] } = await generate({ picks: [line("b")], direction: "flat", matchLength: true }), { id: joint, offset: [x, y], turn } = joints()[0];
+  byHand([x + 7, y - 3, 30], turn + 15);
+  assert.deepEqual((await run("framesRefresh")).ids, []); // it's no reason to move it
+  await redraw(widen);
+  const now = () => { const [j] = joints(); return [j.id, j.offset, j.turn]; };
+  assert.deepEqual(now(), [joint, [x + 207, y - 3, 30], turn + 15]);
+  // Again, and when the plate is what changes.
+  await redraw(([, b]) => { b.a = [600, 0]; b.b = [600, 200]; });
+  assert.deepEqual(now(), [joint, [x + 307, y - 3, 30], turn + 15]);
+  plate.center = [105, 5, 10];
+  assert.deepEqual((await run("framesRefresh")).ids, [id]);
+  assert.deepEqual(now(), [joint, [x + 207, y - 3, 30], turn + 15]);
+  assert.deepEqual((await run("framesRefresh")).ids, []);
+}));
+
+test("of a frame made by version 1.0, the height over its line stays", () => onPlate(async () => {
+  const { ids: [id] } = await generate({ picks: [line("b")], direction: "flat", matchLength: true }), [x, y] = joints()[0].offset;
+  const { joint: _, ...placed } = paramsOf(id).placed;
+  change(id, { params: { ...paramsOf(id), placed } });
+  byHand([x, y, 30]);
+  assert.deepEqual((await run("framesRefresh")).ids, []);
+  await redraw(widen);
+  assert.deepEqual(joints()[0].offset, [x + 200, y, 30]);
+}));
+
+test("placing a frame again puts its joint where that says", () => onPlate(async () => {
+  const { ids: [id] } = await generate({ picks: [line("b")], direction: "flat", matchLength: true }), { offset } = joints()[0];
+  byHand([0, 0, 30]);
+  await run("framesUpdate", { items: [{ id, picks: [line("b")], direction: "flat", matchLength: true }] });
+  assert.deepEqual(joints()[0].offset, offset);
+}));
+
+test("on a sketch that lies on a body's face, the joint is moved to where the line is now", async () => {
+  const get = answers["sketch.get"];
+  answers["sketch.get"] = (args) => ({ ...get(args), plane: { type: "face", face: { body: "plate", face: "top" } }, frame: { origin: [0, 0, 10], xDir: [1, 0, 0], normal: [0, 0, 1] } });
+  try {
+    const { ids: [id] } = await generate({ picks: [line("b")], direction: "flat", matchLength: true }), was = joints()[0];
+    assert.deepEqual((await run("framesRefresh")).ids, []);
+    await redraw(widen);
+    assert.deepEqual([joints().length, joints()[0].id, joints()[0].offset[0] - was.offset[0], paramsOf(id).length], [1, was.id, 200, 200]);
+  } finally { answers["sketch.get"] = get; }
 });

@@ -1286,6 +1286,7 @@ function layout() {
   $("openSketch").hidden = !(sketch && existing && !points && pickedSketch());
   make.textContent = editing ? "Update" : !sketch ? "Create" : existing ? "Insert" : "Create sketch";
   make.disabled = !chosen() || (editing ? !anyChange() : onPicked() ? !pickedPlaces().length : sketch && (existing ? !points : $("plane").value === "pick" && !pickedPlane()));
+  $("refresh").disabled = working || (!!editing && anyChange()); // it reads those being changed again, so changes would be lost
   $("placeHint").textContent = existing
     ? points ? `${points} sketch point${points > 1 ? "s" : ""} picked: one profile goes on each.`
       : "In an open sketch, pick the points to place the profile on (Ctrl-click for more than one)."
@@ -1368,7 +1369,7 @@ async function insert() {
 async function busy(work) {
   await previewing;
   working = true;
-  make.disabled = true;
+  make.disabled = $("refresh").disabled = true;
   try { await work(); }
   catch (e) { await fail(e); }
   finally { make.disabled = false; working = false; layout(); preview(); }
@@ -1420,6 +1421,13 @@ async function update() {
   const fresh = geometry.filter((p) => !p.frame).indexOf(on);
   await load(group ? (await readGroups()).find((g) => g.id === group) : { id: null, frames: [{ id: editing.frames[0] }] }, on?.frame ?? ids[fresh]);
 }
+$("refresh").addEventListener("click", () => busy(async () => {
+  await adding;
+  if (!editing) await endPreview();
+  const { ids, missed } = await physcad.commands.run("framesRefresh", {}, { docId: (await physcad.document.current()).id });
+  if (missed.length) await physcad.ui.toast(`${missed.map((f) => f.name).join(", ")} stayed as ${missed.length === 1 ? "it was" : "they were"}: ${missed[0].why}`, "warning");
+  if (ids.length || !missed.length) await physcad.ui.toast(ids.length ? `${ids.length} frame${ids.length === 1 ? " was" : "s were"} updated` : "All frames are up to date", "success");
+}));
 $("openSketch").addEventListener("click", () => physcad.commands.run("sketch.edit", { id: pickedSketch() }).catch(fail));
 
 (async () => {
