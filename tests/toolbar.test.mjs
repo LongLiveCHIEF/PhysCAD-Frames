@@ -32,6 +32,16 @@ function buttonsOf(ui) {
 }
 
 test("one toolbar button opens the Frames panel, with every panel in its menu", () => {
+  const buttons = buttonsOf({ supportsToolbarItems: true, supportsToolbarItemTips: true });
+  assert.deepEqual(buttons.map((b) => b.command), ["open"]);
+  assert.deepEqual(buttons[0].items.map((i) => [i.command, i.label, i.tip]), [
+    ["open", "Frames", "Generate frame assemblies from extruded profiles"],
+    ["openGroups", "Frame groups", "Group frames and see what each group holds"],
+    ["openTrim", "Trim frames", "Cut frames by each other, or to a face, edge or plane"],
+  ]);
+});
+
+test("a PhysCAD without tooltips for menu items gets what they say in the labels", () => {
   const buttons = buttonsOf({ supportsToolbarItems: true });
   assert.deepEqual(buttons.map((b) => b.command), ["open"]);
   assert.deepEqual(buttons[0].items.map((i) => [i.command, i.label]), [
