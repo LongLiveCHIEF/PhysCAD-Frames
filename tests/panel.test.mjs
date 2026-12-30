@@ -753,3 +753,17 @@ test("the length is below where it comes from", () => {
   const html = read("src/panels/panel.html");
   assert.ok(html.indexOf('id="lengthFromRow"') < html.indexOf('id="lengthRow"'));
 });
+
+test("Refresh places the frames again, and says how many changed or why one couldn't be", async () => {
+  const answer = { ids: ["f1", "f2"], missed: [] };
+  ask = { framesRefresh: () => answer };
+  await open();
+  assert.ok(!$("refresh").disabled);
+  const press = async () => { toasts = []; $("refresh").fire("click"); await settle(); return toasts; };
+  assert.deepEqual(await press(), ["2 frames were updated"]);
+  answer.ids = [];
+  assert.deepEqual(await press(), ["All frames are up to date"]);
+  answer.missed = [{ id: "f3", name: "Frame 3", why: "gone" }];
+  assert.deepEqual(await press(), ["Frame 3 stayed as it was: gone"]);
+  assert.ok(!$("refresh").disabled);
+});

@@ -96,7 +96,7 @@ says why, such as where there's a gap. Construction geometry isn't part of the p
 midpoints of lines, ends and centers of arcs, centers of circles, sketch points, and those of construction geometry. To place a frame by a point somewhere else, such as
 the sketch's origin, draw a sketch point there. The four corners of the box around the outline can be used too. *Center* is the middle of the profile's outline.
 
-Until you press **Create**, the profile follows changes to the sketch. A frame then keeps a copy, so it stays as it is when you change or delete the sketch. To bring one up to date,
+Until you press **Create**, the profile follows changes to the sketch. A frame then keeps a copy of the profile, so its shape stays as it is when you change or delete that sketch. To bring one up to date,
 [select it](#changing-extrusions): *Sketch* says **(as in this frame)** for the copy it has. Choose the sketch there again, then press **Update**. Choosing another *Material* there
 changes the frame's material too.
 
@@ -179,6 +179,7 @@ Selecting an extrusion doesn't open the panel. If it's closed, select one and pr
 - **Frame name** renames the extrusion that is shown, in a group or not, when you press Enter or leave the box: a step of its own for Undo, without
   **Update**. A new one in the list has no name until it's made.
 - **New frame** goes back to making new ones.
+- **Refresh** brings all frames up to date with [what they're placed on](#when-a-sketch-changes).
 - To delete an extrusion, delete it in PhysCAD. To take one out of its group, use the [Frame groups](#frame-groups) panel.
 - For one made by an earlier version, the panel works out what it's on. If it can't, the list says so, and it stays where it is until you move it.
 
@@ -203,8 +204,27 @@ zoom), and use *Along length* to put it at the start, middle or
 end of the length. It stays put when the size is edited later, so the extrusion grows away from it.
 
 An extrusion placed on a body gets a rigid joint to it, and follows that body. One placed on an origin plane, or on a
-sketch that isn't on a body's face, is fixed in space, with no joint. Neither follows later changes to a sketch's points
-or lines, and a length taken from an edge or line is set once: edit the extrusion to change it.
+sketch that isn't on a body's face, is fixed in space, with no joint. Both follow [changes to a sketch](#when-a-sketch-changes) they're placed on.
+
+## When a sketch changes
+
+Change a sketch that frames are placed on, such as one of its dimensions, and the frames follow **when you close the sketch**. Each goes to where its line or point is
+now. With *Length from* **Picked edges** it also gets the line's new length; with **Set length** it keeps its own. Corners and trims are made again to match.
+
+PhysCAD doesn't tell plugins about other changes, so press **Refresh**, at the bottom of the Frames panel, after:
+
+- changing a sketch without opening it, by a parameter say
+- changing the length of a body's edge that a frame takes its length from
+- resizing a body, when a frame is on a sketch on one of its faces
+
+**Refresh** goes over all frames of the document, and the trims too. It's off while the panel has changes that you haven't saved with **Update**.
+
+- Each time is one step for Undo, after the change to the sketch: undoing both takes two.
+- If a frame's line or point is deleted, the frame stays as it was and a message says so. To put it on something else, [move it](#changing-extrusions).
+- An offset or angle that you set by hand in a frame's *Extrusion joint* stays: the frame moves by as much as its line did. A frame 30 mm above its line, say, is still
+  30 mm above it. For frames made with version 1.0, only the height over the sketch's face stays. Placing a frame again in the panel, or turning it there, sets the joint anew.
+- A frame made by an earlier version that didn't keep what it was placed on doesn't follow: [select it](#changing-extrusions), place it again and press **Update**.
+- This is about where frames are. A [profile drawn in a sketch](#a-profile-from-a-sketch) is a copy, and stays as it is.
 
 ## Frame groups
 
@@ -280,7 +300,7 @@ Here the post comes first, then the rail and then the brace. The rail only touch
 - The trims that the listed frames already have show at the bottom, to flip or take off. Then press **Trim**.
 - The model shows all listed frames as they will be. Nothing is kept until you press **Trim**: closing the panel puts them back.
 - A frame can't be trimmed to curved faces or edges, to itself, or to something that runs along it.
-- Trims follow what they were made to whenever you change frames with this plugin. After moving things with PhysCAD's own tools, press **Refresh**. If what a frame
+- Trims follow what they were made to whenever you change frames with this plugin, or frames follow a [sketch](#when-a-sketch-changes). After moving things with PhysCAD's own tools, press **Refresh**. If what a frame
   was trimmed to is deleted, the trim stays where it was.
 - As with corners, a frame that was moved with PhysCAD's own tools is trimmed as if it were still where the plugin placed it.
 - The **Frames** panel closes when this one opens, and the other way round.
