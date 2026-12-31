@@ -56,6 +56,11 @@ mise run update-types
 This takes the types from the PhysCAD installed on your computer; `--app <path>` says where that is if it isn't found, and `--check` only
 tells you whether the file is out of date. Look through `git diff physcad-plugin.d.ts` for what is new. The plugin doesn't need the file to run.
 
+## Screenshots
+
+Always update the screenshots when you create a pull request: take those again that your change makes out of date, and include them in it.
+README.md's pictures are in docs/, and its main one is assets/listing-screenshot.png.
+
 ## Pull request builds
 
 GitHub also builds the plugin from each pull request, when it is opened and each time it is updated, and attaches the package to the
