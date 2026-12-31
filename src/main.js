@@ -22,7 +22,7 @@ const sizeName = (own) => { const { inches } = SERIES[own.series]; return inches
 //   format    1
 //   id        a stable id, unique among all profiles: "aisc-pipe:2:Std". One read out of a sketch has the sketch's: "sketch:f26"
 //   name      what it's called: "Pipe 2 Std". The body is named after it
-//   group     where the panel lists it, up to 3 levels: [standard, type, size]
+//   group     where the panel lists it, up to 3 levels: [standard, type, size]. An open shape has no size there: its name says it
 //   loops     closed loops of curves ({ line }, { arc: [start, through, end] } or { circle }), each curve
 //             starting where the one before ends: the outline first, then any holes in it
 //   points    optional, more reference points: [{ at: [x, y], label }]
@@ -82,6 +82,10 @@ function sectionBox({ loops, guides = [], points = [] }) {
 // ---- The standard profiles, from src/profiles.json. Its families each have their sizes with the walls those come
 // in, in the family's unit: "1-1/2 x 1" is width x height or, for round ones, a diameter, unless `od` gives that.
 // corner: the outside corner radius in wall thicknesses, as [up to this wall, radius], the first that fits.
+// Those with a `shape` are open: I, C (its web to the left), T (its flange on top) or L (its long leg up, on the left). Their sizes are names, each with
+// its depth, flange width, web, flange and k, the distance from a flange's outer face to where the web's straight part starts; an L's are its short leg,
+// long leg, thickness and k. slope: 6 for flanges whose inner faces slope 1 in 6, which are as thick as given halfway out. A size can have its own, last.
+// The sharp toes are a simplification: those of rolled steel are rounded a little, by radii that aren't published.
 const MM = { mm: 1, in: 25.4 };
 const amount = (text) => text.split("-").reduce((sum, part) => { const [n, d = 1] = part.split("/"); return sum + n / d; }, 0);
 const amounts = (size) => size.split(" x ").map(amount);
@@ -102,12 +106,36 @@ function tube(w, h, wall, radius) {
   return [loop(w / 2, h / 2, r), loop(w / 2 - wall, h / 2 - wall, r - wall)];
 }
 
+/** The outline of an open shape, as corners (see curvesOf), centered on the box around it. */
+function openShape(shape, [depth, width, web, flange, k], slope) {
+  const y = depth / 2, x = width / 2;
+  if (shape === "L") {
+    const [short, long, t, toWeb] = [depth, width, web, flange], [a, b] = [short / 2, long / 2];
+    return [[-a, -b], [a, -b], [a, t - b], [t - a, t - b, toWeb - t], [t - a, b], [-a, b]];
+  }
+  // How thick a flange is at the web and at its toe, and the fillet that meets the web at k.
+  const rise = slope ? 1 / slope : 0, out = shape === "C" ? width - web : (width - web) / 2, root = flange + rise * out / 2, toe = flange - rise * out / 2;
+  const r = (k - root) * Math.tan((Math.PI / 2 + Math.atan(rise)) / 2);
+  const w = shape === "C" ? web - x : web / 2; // the web's right face
+  const right = [[x, -y], [x, toe - y], [w, root - y, r], [w, y - root, r], [x, y - toe], [x, y]];
+  if (shape === "C") return [[-x, -y], ...right, [-x, y]];
+  const opposite = (corners) => corners.map(([a, b, radius]) => [-a, b, radius]).reverse();
+  if (shape === "I") return [...right, ...opposite(right)];
+  const half = [[w, -y], ...right.slice(3)];
+  return [...half, ...opposite(half)];
+}
+
 let standards = null; // a promise of every standard profile, as { id, name, group, section() }
 const standardProfiles = () => (standards ??= readStandards().catch((e) => { standards = null; throw e; }));
 async function readStandards() {
   const { families } = JSON.parse(new TextDecoder().decode(await physcad.plugin.file("src/profiles.json")));
-  return families.flatMap(({ id: family, standard, type, unit, material, name: pattern, corner, sizes }) => {
+  return families.flatMap(({ id: family, standard, type, unit, material, name: pattern, corner, shape, slope, sizes }) => {
     const mm = (v) => Math.round(v * MM[unit] * 1e6) / 1e6;
+    if (shape) return Object.entries(sizes).map(([name, size]) => {
+      const about = { id: `${family}:${name}`, name, group: [standard, type] }, own = shape === "L" ? 4 : 5;
+      const section = () => ({ format: SECTION_FORMAT, ...about, material, loops: [curvesOf(openShape(shape, size.slice(0, own).map(mm), size[own] ?? slope))] });
+      return { ...about, section };
+    });
     // JSON puts whole-number sizes before the rest.
     const inOrder = Object.entries(sizes).sort(([a], [b]) => amounts(a)[0] - amounts(b)[0] || (amounts(a)[1] ?? 0) - (amounts(b)[1] ?? 0));
     return inOrder.flatMap(([size, given]) => {
@@ -190,7 +218,7 @@ const withSection = async (args) => (typeof args.section === "string" ? { ...arg
 physcad.commands.register({
   id: "frameProfiles",
   title: "Frame Profiles",
-  description: "List the standard tube and pipe profiles as { id, name, group: [standard, type, size] }. Give group to list only part of them: the standards are AISC, ANSI / ASTM, ISO / EN and AS/NZS, and all of them together are over 1400 profiles.",
+  description: "List the standard profiles (structural shapes, tube and pipe) as { id, name, group: [standard, type, size] }; structural shapes have no size there, their name says it: W8x31. Give group to list only part of them: the standards are AISC, ANSI / ASTM, ISO / EN and AS/NZS, and all of them together are over 2300 profiles. AISC's types are C-shape, HP-shape, L-angle, M-shape, MC-shape, MT-shape, Pipe, Rectangular, Round, S-shape, Square, ST-shape, W-shape and WT-shape.",
   params: { type: "object", properties: { group: { type: "array", items: { type: "string" }, description: "Only those in this group, such as [\"AISC\", \"Pipe\"]" } } },
   run: async ({ group = [] }) => (await standardProfiles()).filter((p) => group.every((g, i) => p.group[i] === g)).map(({ id, name, group: g }) => ({ id, name, group: g })),
 });

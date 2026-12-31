@@ -35,6 +35,16 @@
   #picked li.dragged { position: relative; background: color-mix(in srgb, #4f9cff 38%, transparent); }
   #picked button { padding: 0 8px; border: 0; background: none; box-shadow: none; }
   pc-row select, pc-row input { width: 100%; min-width: 0; font: inherit; }
+  /* An arrow as on PhysCAD's lists. !important, as PhysCAD's style for text boxes would take it away. */
+  .filter { padding-right: 20px !important; cursor: pointer; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%) !important; background-position: right 10px center, right 6px center !important; background-size: 4px 4px !important; background-repeat: no-repeat !important; }
+  .choices { margin: 2px 12px 6px; padding: 0; max-height: 240px; overflow-y: auto; list-style: none; background: var(--panel-solid); color: var(--text); border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 4px; }
+  .choices li { display: flex; align-items: center; gap: 12px; padding: 4px 10px; cursor: pointer; }
+  .choices li:hover { background: color-mix(in srgb, #4f9cff 14%, transparent); }
+  .choices li[aria-selected=true] { background: color-mix(in srgb, #4f9cff 32%, transparent); }
+  .choices .none { cursor: default; background: none; opacity: .6; }
+  .choices .picture { flex: none; width: 36px; height: 30px; }
+  .choices .picture svg { display: block; width: 100%; height: 100%; }
+  .choices .picture path { fill: currentColor; fill-opacity: .25; stroke: currentColor; stroke-width: 1; vector-effect: non-scaling-stroke; }
   /* PhysCAD's own lists have these, but its panel styles leave them out: without them an open list is light text on white. */
   select option, select optgroup { background-color: var(--panel-solid); color: var(--text); }
   select option:disabled { color: var(--text-faint); }
@@ -47,10 +57,11 @@
     <pc-row label="Place on" id="onRow"><pc-segmented id="on" value="origin"><button value="origin">Origin</button><button value="picked">Picked geometry</button></pc-segmented></pc-row>
   </div>
   <pc-row label="Frame name" id="nameRow" hidden><input id="name" type="text" maxlength="80" aria-label="Frame name" title="Rename this frame"></pc-row>
-  <pc-row label="Profile"><select id="group0" aria-label="Profile"></select></pc-row>
-  <pc-row label="Type" hidden><select id="group1" aria-label="Type"></select></pc-row>
-  <pc-row label="Size" hidden><select id="group2" aria-label="Size"></select></pc-row>
-  <pc-row label="Section" hidden><select id="section" aria-label="Section"></select></pc-row>
+  <pc-row label="Standard"><select id="group0" aria-label="Standard"></select></pc-row>
+  <pc-row label="Profile" hidden><input id="shape" class="filter" type="text" role="combobox" aria-label="Profile" aria-controls="shapes" aria-expanded="false" aria-autocomplete="list" autocomplete="off" spellcheck="false" title="Click to choose, or type to filter"><select id="group1" hidden></select></pc-row>
+  <ul id="shapes" class="choices pictures" role="listbox" aria-label="Profiles" hidden></ul>
+  <pc-row label="Size" hidden><input id="listedSize" class="filter" type="text" role="combobox" aria-label="Size" aria-controls="listedSizes" aria-expanded="false" aria-autocomplete="list" autocomplete="off" spellcheck="false" title="Click to choose, or type to filter"><select id="section" hidden></select></pc-row>
+  <ul id="listedSizes" class="choices" role="listbox" aria-label="Sizes" hidden></ul>
   <pc-row label="Sketch" id="sketchRow" hidden><select id="sketch" aria-label="Sketch"></select></pc-row>
   <pc-row label="Material" id="materialRow" hidden><select id="material" aria-label="Material"></select></pc-row>
   <p class="hint note" id="sketchHint" aria-live="polite" hidden></p>
@@ -108,6 +119,7 @@
   <div class="actions"><button id="refresh" title="Place the frames again on the sketch lines, edges and faces they are on, where those are now">Refresh</button><button id="openSketch" hidden>Open sketch</button><button class="primary" id="make">Create</button></div>
   <script src="../build.js"></script>
   <script src="../sketch.js"></script>
+  <script src="picker.js"></script>
   <script src="panel.js"></script>
 </body>
 </html>

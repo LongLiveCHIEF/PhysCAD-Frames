@@ -63,15 +63,18 @@ The panel shows the part number, and the body gets it with a description, for Ph
 Extrusions made with the series, columns and rows of earlier versions stay as they are: *Dimensions* says **(as in this frame)**, and *Material* and *Finish* say **As it is now** until you choose another.
 Commands can still make those: see `aluminumExtrusionGenerator`.
 
-## Tube and pipe
+## Structural shapes, tube and pipe
 
-*Profile* chooses between the aluminum extrusions, the standard profiles and [a sketch](#a-profile-from-a-sketch). For a standard one, pick a *Type*, a *Size* and then the
-*Section*, which sets the wall. The panel opens with no profile chosen, and its measurements, *Orientation* and the preview show once
+*Standard* chooses between the aluminum extrusions, the standard profiles and [a sketch](#a-profile-from-a-sketch). For a standard one, pick a *Profile*, each shown
+with a picture, and then its *Size*, by its full name: **W8x31**, or **HSS 2 x 1 x 1/8**, the wall last. Click either box to see the whole list, or type in it to
+filter: `8x31` or `2x1` will do. The arrow keys, Enter and Escape work too. The panel opens with no profile chosen, and its measurements, *Orientation* and the preview show once
 one is. The measurements start as you last used them.
 
-| Profile | Types |
+<img src="docs/panel-shapes.png" width="360" alt="The Profile list for AISC, each shape with a picture"> <img src="docs/panel-sizes.png" width="360" alt="The Size list for W-shape, filtered by typing 8x31 to W8x31 and W18x311">
+
+| Standard | Profiles |
 | --- | --- |
-| AISC | Square, rectangular and round HSS, and steel pipe (Std, x-Strong, xx-Strong) |
+| AISC | W, M, S and HP shapes, C and MC channels, L angles, WT, MT and ST tees, square, rectangular and round HSS, and steel pipe (Std, x-Strong, xx-Strong) |
 | ANSI / ASTM | Square and rectangular mechanical tube (A513), PVC pipe (D1785, schedule 40 and 80) |
 | ISO / EN | Square, rectangular and round hollow sections (EN 10219), PVC pipe (ISO 1452) |
 | AS/NZS | Square, rectangular and round hollow sections (AS/NZS 1163) |
@@ -79,13 +82,17 @@ one is. The measurements start as you last used them.
 New steel ones are given the material Steel 1018, the nearest PhysCAD has to structural steel, and PVC ones PVC. A body
 keeps the whole profile it was made from, so it doesn't change if the lists do. Everything below works the same for all profiles.
 
+A channel has its web on the left, a tee its flange on top, and an angle its long leg up with the heel at the bottom left; *Turn* turns them. The flanges of C, MC, S and ST shapes, and
+of M5x18.9 and MT2.5x9.45, slope 1 in 6 on the inside. Their toes, and those of angles, are sharp here but a little rounded on real ones. This is for layout: check a design against
+the AISC Manual.
+
 <img src="docs/tubes.png" width="600" alt="Square, rectangular and round steel tube, and a PVC pipe">
 
 ## A profile from a sketch
 
 To make frames of a profile that isn't listed, draw it in a sketch of the document, then:
 
-1. Under *Profile*, choose **+Provide from sketch**.
+1. Under *Standard*, choose **+Provide from sketch**.
 2. Choose the sketch by its name under *Sketch*, and what the frames are made of under *Material*. That lists every material PhysCAD offers in
    the document, your own included, and starts with the one you used last.
 

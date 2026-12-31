@@ -19,6 +19,7 @@ runs:
           src/profiles.json
           src/extrusions.json
           src/panels/panel.html
+          src/panels/picker.js
           src/panels/panel.js
           src/panels/groups.html
           src/panels/groups.js
