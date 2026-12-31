@@ -54,7 +54,7 @@
   <div id="placement">
     <pc-row label="Frame group" id="groupRow"><select id="group" aria-label="Frame group"></select></pc-row>
     <pc-row label="Group name" id="groupNameRow" hidden><input id="groupName" type="text" maxlength="80" aria-label="Group name"></pc-row>
-    <pc-row label="Place on" id="onRow"><pc-segmented id="on" value="origin"><button value="origin">Origin</button><button value="picked">Picked geometry</button></pc-segmented></pc-row>
+    <pc-row label="Place on" id="onRow"><pc-segmented id="on" value="picked"><button value="picked">Picked geometry</button><button value="origin">Origin</button></pc-segmented></pc-row>
   </div>
   <pc-row label="Frame name" id="nameRow" hidden><input id="name" type="text" maxlength="80" aria-label="Frame name" title="Rename this frame"></pc-row>
   <pc-row label="Standard"><select id="group0" aria-label="Standard"></select></pc-row>
@@ -66,12 +66,12 @@
   <pc-row label="Material" id="materialRow" hidden><select id="material" aria-label="Material"></select></pc-row>
   <p class="hint note" id="sketchHint" aria-live="polite" hidden></p>
   <hr>
-  <pc-row label="Create as" id="outputRow"><pc-segmented id="output" value="body"><button value="sketch">Sketch</button><button value="body">Body</button></pc-segmented></pc-row>
+  <pc-row label="Create as" id="outputRow"><pc-segmented id="output" value="body"><button value="body">Body</button><button value="sketch">Sketch</button></pc-segmented></pc-row>
   <div id="details" hidden>
     <pc-row label="Change for" id="scopeRow" hidden><pc-segmented id="scope" value="all"><button value="all">All frames</button><button value="one">Only this one</button></pc-segmented></pc-row>
     <div id="extrusion">
       <pc-row label="Slot"><pc-segmented id="slot" value="t"><button value="t">T-slot</button><button value="v">V-slot</button></pc-segmented></pc-row>
-      <pc-row label="Category" id="categoryRow"><pc-segmented id="category" value="Metric"><button value="Fractional">Fractional</button><button value="Metric">Metric</button></pc-segmented></pc-row>
+      <pc-row label="Category" id="categoryRow"><pc-segmented id="category" value="Metric"><button value="Metric">Metric</button><button value="Fractional">Fractional</button></pc-segmented></pc-row>
       <pc-row label="Dimensions"><select id="size" aria-label="Dimensions" title="Width x height of the profile"></select></pc-row>
       <pc-row label="Weight"><select id="weight" aria-label="Weight"></select></pc-row>
       <pc-row label="Surface"><select id="surface" aria-label="Surface"></select></pc-row>
@@ -84,7 +84,7 @@
       <pc-row label="Color code" id="colorCodeRow"><input id="colorCode" type="text" maxlength="7" placeholder="#2f6fde" aria-label="Color code" title="A color as #rrggbb"></pc-row>
       <p class="hint note" id="partHint" aria-live="polite" hidden></p>
     </div>
-    <pc-row label="Length from" id="lengthFromRow" hidden><pc-segmented id="lengthFrom" value="set"><button value="set">Set length</button><button value="picked">Picked edges</button></pc-segmented></pc-row>
+    <pc-row label="Length from" id="lengthFromRow" hidden><pc-segmented id="lengthFrom" value="picked"><button value="picked">Picked edges</button><button value="set">Set length</button></pc-segmented></pc-row>
     <pc-row label="Length" id="lengthRow"><pc-number id="length" kind="length" value="100" min="0.1" max="6000"></pc-number></pc-row>
   </div>
   <div id="bodyOptions">
@@ -94,7 +94,7 @@
       <button id="count" aria-expanded="true" aria-controls="picked"><span></span><span class="toggle"></span></button>
       <ul id="picked"></ul>
     </section>
-    <pc-row label="Corner type" id="cornerRow" hidden><select id="corner" aria-label="Corner type"><option value="butt">Butt</option><option value="coped">Coped butt</option><option value="miter">Miter</option><option value="none" selected>None</option></select></pc-row>
+    <pc-row label="Corner type" id="cornerRow" hidden><select id="corner" aria-label="Corner type"><option value="none" selected>None</option><option value="butt">Butt</option><option value="coped">Coped butt</option><option value="miter">Miter</option></select></pc-row>
     <p class="hint note" id="cornerHint" hidden></p>
     <p class="hint note" id="bodyHint"></p>
   </div>

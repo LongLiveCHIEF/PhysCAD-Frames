@@ -11,7 +11,7 @@ Each one is a single timeline feature; [click it to edit it](#changing-extrusion
 
 The model shows a preview of what **Create** would make, wherever it goes: on the origin, on picked geometry or in a
 sketch. A sketch's profile shows as a thin plate on the sketch's plane. The preview follows every choice, and goes away
-when nothing is picked to place on or the panel is closed.
+when nothing is picked to place on, when what's picked has no length to use, or when the panel is closed.
 
 - After a body is made on the origin or a sketch is drawn, and after switching to another document, it comes back with
   the next change in the panel or the next pick.
@@ -27,7 +27,7 @@ For an *Aluminum extrusion*, these set the profile. T-slot ones are the 115 prof
 others can still be picked: its list says what else changes, as in **3 (lite)**.
 
 - *Slot*: **T-slot** or **V-slot**.
-- *Category*: **Fractional** (inches) or **Metric**, for T-slot. V-slot is all metric.
+- *Category*: **Metric** or **Fractional** (inches), for T-slot. V-slot is all metric.
 - *Dimensions*: width x height. The metric T-slots have MakerBeam (10x10) and MakerBeam XL (15x15) too. V-slot has 20x20, 20x40, 20x60, 20x80, 40x40 and the 40x80 C-beam.
 - *Weight*: **Standard**, **Lite** or **Ultra lite**.
 - *Surface*: **Grooved** or **Smooth**, for fractional ones.
@@ -133,10 +133,12 @@ length runs straight out of it: **XY** along +Z, **XZ** along −Y or **YZ** alo
   *Length from* changes to **Picked edges**, for as long as a line is in the list.
 - To run an extrusion along a body's edge, choose *Direction* **Flat** and *Length from* **Picked edges**: it then
   spans it from end to end.
-- *Length from*: **Set length** uses the *Length* box for all of them; **Picked edges** gives each extrusion the length of
-  the straight edge or sketch line it's on. Anything else picked has no length to match and uses the *Length* box.
+- *Length from*: **Picked edges** gives each extrusion the length of the straight edge or sketch line it's on. Anything else
+  has no length to match, so **Create** stays off while one is in the list. **Set length** shows the *Length* box, and uses it for all of them.
 - To place on a corner, pick it with PhysCAD's selection filter set to points.
 - An edge or corner uses the flat face beside it that faces up most. Pick another face beside it as well to use that one.
+
+The panel always opens with **Picked geometry**, *Create as* **Body** and **Picked edges** for a new frame, whatever you used last.
 
 **Frame group**, at the top of the panel, puts everything that Create makes in one [group](#frame-groups). For a **New group**, type its name in *Group name*,
 or leave that empty to have it numbered. Choosing a group you have already [lists its extrusions](#changing-extrusions), with whatever you had picked added to them.

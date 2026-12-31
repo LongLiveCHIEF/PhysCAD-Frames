@@ -118,6 +118,7 @@ test("every sketch of the document can be chosen, and every material of PhysCAD,
 });
 
 test("Triangle becomes a frame of the material chosen, which is remembered", async () => {
+  await choose("on", "origin");
   await choose("group0", PROFILE);
   await choose("sketch", triangle.id);
   assert.ok(!$("orientation").hidden && !$("make").disabled);
@@ -191,6 +192,7 @@ test("a round profile's sketch has points at all four corners of the box around 
 });
 
 test("a sketch that can't be a profile says why, and makes nothing", async () => {
+  await choose("on", "origin");
   await choose("group0", PROFILE);
   await choose("sketch", sketches.find((s) => s.name === "Basic").id);
   assert.ok(!$("sketchHint").hidden && /gap at|More than two/.test($("sketchHint").textContent));
@@ -432,10 +434,67 @@ test("a reference point chosen is every frame's, the same place on a profile of 
   assert.deepEqual(updates()[0].items.map((i) => [i.id, i.reference]), [["f50", [10, 10]], ["f51", [20, 20]]]);
 });
 
+/** Has these selected in the model, once the list takes them. */
+async function pick(...picks) {
+  await new Promise((done) => setTimeout(done, 200)); // while a preview is being taken away, nothing is picked
+  for (const fn of events.selectionChanged) fn({ picks });
+  await settle();
+}
+const starting = () => ["on", "output", "lengthFrom"].map((id) => $(id).value);
+
+test("a new frame always starts with the defaults, whatever was used last", async () => {
+  assert.deepEqual(starting(), ["picked", "body", "picked"]);
+  await choose("on", "origin");
+  await choose("lengthFrom", "set");
+  await choose("output", "sketch");
+  await open();
+  assert.deepEqual(starting(), ["picked", "body", "picked"]);
+  stored = { on: "origin", output: "sketch", lengthFrom: "set" }; // as earlier versions kept them
+  await open();
+  assert.deepEqual(starting(), ["picked", "body", "picked"]);
+});
+
+test("the default comes first, except that dimensions go by size", async () => {
+  const rows = [...read("src/panels/panel.html").matchAll(/<pc-segmented id="(\w+)" value="(\w+)"><button value="(\w+)"/g)];
+  assert.equal(rows.length, read("src/panels/panel.html").match(/<pc-segmented/g).length);
+  for (const [, id, value, first] of rows) assert.equal(first, value, id);
+  assert.equal(names("corner")[0], "None");
+  await choose("group0", "Aluminum extrusion");
+  assert.deepEqual($("size").options.slice(0, 3).map((o) => o.value), ["10x10", "15x15", "20x20"]);
+  assert.equal($("size").value, "20x20");
+  assert.equal($("alloy").options[0].value, "6005A-T61");
+  await choose("slot", "v");
+  assert.equal($("alloy").options[0].value, "6063-T5");
+});
+
+test("Length shows only for Set length, and on the origin", async () => {
+  await choose("group0", "Aluminum extrusion");
+  const shown = () => ["lengthFromRow", "lengthRow"].map((id) => !$(id).hidden);
+  assert.deepEqual(shown(), [true, false]); // before anything is picked
+  await choose("lengthFrom", "set");
+  assert.deepEqual(shown(), [true, true]);
+  await choose("lengthFrom", "picked");
+  await choose("on", "origin");
+  assert.deepEqual(shown(), [false, true]);
+});
+
+test("something without a length can't be used with Picked edges", async () => {
+  await choose("group0", "Aluminum extrusion");
+  await pick({ type: "plane", plane: "XY" });
+  assert.ok($("make").disabled && $("lengthRow").hidden);
+  assert.match($("bodyHint").textContent, /choose Set length/);
+  assert.equal(previews(), 0);
+  await choose("lengthFrom", "set");
+  assert.ok(!$("make").disabled && !$("lengthRow").hidden);
+  assert.doesNotMatch($("bodyHint").textContent, /choose Set length/);
+  assert.equal(previews(), 1);
+  assert.equal((await create()).matchLength, false);
+});
+
 test("new frames share a reference point, and are joined in the list's order", async () => {
   const plane = (name) => ({ type: "plane", plane: name });
   await choose("group0", "Aluminum extrusion");
-  await choose("on", "picked");
+  await choose("lengthFrom", "set");
   await choose("corner", "butt");
   assert.equal(stored.corner, "butt");
   await new Promise((done) => setTimeout(done, 200)); // while a preview is being taken away, nothing is picked
@@ -456,6 +515,7 @@ const drafted = (length) => [{ id: "f9", name: "Preview", params: { length, draf
 test("while a preview shows and geometry is picked, no command runs on a timer: it would close PhysCAD's right-click menus", async () => {
   ask = { extrusionPreview: () => ({ id: "f9", missing: 0 }), features: () => drafted(100) };
   await open();
+  await choose("on", "origin");
   await choose("group0", "Aluminum extrusion");
   assert.ok(previews());
   for (const on of ["origin", "picked"]) {
@@ -470,6 +530,7 @@ test("a preview is shown again once the model has changed under it", async () =>
   let list = drafted(100), timeline = "a";
   ask = { extrusionPreview: () => ({ id: "f9", missing: 0 }), features: () => list, "document.get": () => ({ timeline: [{ id: timeline }, ...list] }) };
   await open();
+  await choose("on", "origin");
   await choose("group0", "Aluminum extrusion");
   let before = previews();
   list = []; // any change to the model takes it away
@@ -488,12 +549,14 @@ test("a preview that's gone as soon as it shows is asked for again, but not for 
   let list = [];
   ask = { extrusionPreview: () => ({ id: null, missing: 0, lost: true }), features: () => list, "document.get": () => ({ timeline: [] }) };
   await open();
+  await choose("on", "origin");
   await choose("group0", "Aluminum extrusion");
   const before = previews();
   for (let i = 0; i < 6; i++) { await tick(); await settle(); }
   assert.equal(previews(), before + 2);
   ask.extrusionPreview = () => { list = drafted(100); return { id: "f9", missing: 0 }; };
   await open();
+  await choose("on", "origin");
   await choose("group0", "Aluminum extrusion");
   list = [];
   await tick(); await settle();
@@ -504,6 +567,7 @@ test("a preview comes back in an open sketch too, as after dragging a point, but
   let list = [];
   ask = { extrusionPreview: () => { list = drafted(100); return { id: "f9", missing: 0 }; }, features: () => list, "document.get": () => ({ timeline: [] }) };
   await open();
+  await choose("on", "origin");
   await choose("group0", "Aluminum extrusion");
   for (const [workspace, shown] of [["sketch", 1], ["cam", 0], ["drawing", 0], ["model", 1]]) {
     ask.workspace = workspace;
@@ -530,6 +594,7 @@ test("a preview that shows later than asked for is still taken away", async () =
 test("no preview is asked for while a tool is in use, as it would take the tool's away: it shows once that's put down", async () => {
   ask = { extrusionPreview: () => ({ id: "f9", missing: 0 }), features: () => drafted(100) };
   await open();
+  await choose("on", "origin");
   await choose("group0", "Aluminum extrusion");
   const before = previews();
   for (const fn of events.toolChanged) fn({ tool: "primitive" });

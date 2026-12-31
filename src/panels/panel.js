@@ -5,6 +5,7 @@
 const $ = (id) => /** @type {any} */ (document.getElementById(id));
 const FIELDS = ["length", "bore", "along"];
 const DEFAULT_BORE = { 10: 2.5, 15: 2.55, 20: 4.2, 25: 5, 30: 6.8, 40: 6.8, 45: 10, "10in": 5.207, "15in": 6.655 }; // as in main.js
+const DEFAULTS = { on: "picked", output: "body", lengthFrom: "picked" }; // what every new one starts with, as in panel.html
 const make = $("make");
 let editing = null; // what is being changed: { group, name, frames, called (id -> name) }, a frame group or (group: null) one extrusion; null: making new ones
 let making = false; // a new one is being set up: clicking an extrusion places it there, instead of changing that extrusion
@@ -158,7 +159,9 @@ function showPicker() {
   }
   $("boreRow").hidden = !bar;
   const asIs = (value) => (value ? [] : [["", "As it is now"]]);
-  fill($("alloy"), [...asIs(look.alloy), ["6005A-T61", "Aluminum 6005A-T61"], ["6063-T6", "Aluminum 6063-T6"], ["6063-T5", "Aluminum 6063-T5 (architectural)"], ["6061-T6", "Aluminum 6061-T6 (structural)"],
+  const alloys = [["6005A-T61", "Aluminum 6005A-T61"], ["6063-T6", "Aluminum 6063-T6"], ["6063-T5", "Aluminum 6063-T5 (architectural)"], ["6061-T6", "Aluminum 6061-T6 (structural)"]];
+  const usual = ([alloy]) => alloy === DEFAULT_ALLOY[choice.slot]; // listed first
+  fill($("alloy"), [...asIs(look.alloy), ...alloys.filter(usual), ...alloys.filter((a) => !usual(a)),
     ...(real.length && choice.category === "Fractional" && choice.size === "1.5x1.5" ? [["FRP", "FRP (1515FRP-Black)"]] : [])], look.alloy ?? "", "Choose");
   fill($("finish"), frp ? [] : [...asIs(look.finish), ["anodized", "Anodized"], ["powder coat", "Powder coat"], ["brushed", "Brushed"], ["polished", "Polished"]], look.finish ?? "", "Choose");
   const named = ["silver", "black", "blue"].includes(look.color);
@@ -787,7 +790,7 @@ async function load(group, id) {
     const p = about ? { ...pick, frame, ...(beside.length ? { beside } : {}) } : { type: "unknown", frame, name };
     found.push([p, about || await describe(p), params, placed]);
   }
-  if (!editing) creating = { corner: $("corner").value, fields: Object.fromEntries(FIELDS.map((f) => [f, $(f).value])), lengthFrom: before || $("lengthFrom").value, group: LEVELS.map((s) => s.value), section, bar, choice, look, reference };
+  if (!editing) creating = { corner: $("corner").value, fields: Object.fromEntries(FIELDS.map((f) => [f, $(f).value])), group: LEVELS.map((s) => s.value), section, bar, choice, look, reference };
   editing = { group: group.id, inGroup: group.frames.map((f) => f.id), name: group.id ? group.name : frames[0]?.name, frames: frames.map((f) => f.id), called: new Map(frames.map((f) => [f.id, f.name])),
     corners: asJoined ? JSON.stringify([$("corner").value, frames.map((f) => f.id)]) : "" }; // how they're joined now; "": not as listed, so Update has something to do
   geometry = []; names.clear(); orients.clear(); kept.clear(); settings.clear();
@@ -847,7 +850,7 @@ function leave() {
   ({ section, bar, choice, look, reference } = creating);
   showSections(creating.group, section?.id);
   show(creating.fields);
-  $("lengthFrom").value = creating.lengthFrom;
+  for (const [f, value] of Object.entries(DEFAULTS)) $(f).value = value;
   $("corner").value = creating.corner;
   $("group").value = "";
   before = null;
@@ -1075,7 +1078,7 @@ async function whereIs(plane) {
 let framed = {}; // the axes of a sketch on the plane picked last: { key, frame }. Getting them takes the preview away
 async function wanted() {
   if (!chosen()) return null;
-  if (!sketching()) return onPicked() ? geometry.length ? placing() : null : held ? null : onOrigin();
+  if (!sketching()) return onPicked() ? geometry.length && !lengthless().length ? placing() : null : held ? null : onOrigin();
   const left = already !== null && pickSet(picks) === already; // selected since before switching here
   if ($("target").value === "existing") {
     const points = left ? [] : pickedPoints();
@@ -1233,6 +1236,9 @@ $("pick").addEventListener("click", () => { picking = !picking; placingFor = nul
 $("clear").addEventListener("click", () => remove(geometry.filter((p) => !p.frame)));
 $("count").addEventListener("click", () => { listed = !listed; layout(); });
 const isStraight = (p) => !!names.get(keyOf(p)).straight;
+/** Those that can't be made or moved: their length is to come from what they're on, which has none. */
+const lengthless = () => (onPicked() ? pickedPlaces() : []).filter((p) => !isStraight(p) && (editing ? isMoved(p) && orients.get(keyOf(p)).lengthFrom : $("lengthFrom").value) === "picked");
+const NO_LENGTH = " Only straight edges and lines have a length to match: pick those only, or choose Set length.";
 const RUNS = { XY: "+Z", XZ: "\u2212Y", YZ: "+X" }; // out of each origin plane
 function bodyHint() {
   if (editing) {
@@ -1240,6 +1246,7 @@ function bodyHint() {
     return (placingFor ? `Click what to place ${nameOf(geometry.find((p) => keyOf(p) === placingFor))} on: a sketch line, edge, face or origin plane, another extrusion's too.`
       : !editing.group ? "Click a sketch line, edge, face or origin plane to place it there instead. To place it on another extrusion, press Move first."
         : `Click one in the list or the model to change it. ${picking ? "Click a sketch line, edge, face or origin plane to add a frame there to the group." : "Press + to add frames to the group."} Update saves it all.`)
+      + (lengthless().length ? NO_LENGTH : "")
       + (more ? " Until then the others that change show over what they are now." : "")
       + (unseen ? " Not every new place can be previewed, but Update puts them there." : "");
   }
@@ -1249,7 +1256,7 @@ function bodyHint() {
   if (!n) return `${picking ? "Click" : "Press +, then click"} a face, edge, hole rim, sketch line or point, or origin plane. For a corner, set PhysCAD's selection filter to points.`;
   return `${n > 1 ? "One extrusion is placed on each by its reference point, in the active component. Click one in the list to set its orientation." : "The extrusion is placed there by its reference point, in the active component."}`
     + (unseen ? " What's picked on a curved face can't be previewed, but Create places it." : "")
-    + ($("lengthFrom").value === "picked" && !pickedPlaces().every(isStraight) ? " Only straight edges and lines have a length to match; the rest use the Length above." : "")
+    + (lengthless().length ? NO_LENGTH : "")
     + (geometry.some((p) => p.type === "vertex" || p.type === "edge") && !geometry.some(isSurface) ? " Pick a face beside it too to choose which way is out." : "");
 }
 function cornerHint() {
@@ -1270,13 +1277,13 @@ function layout() {
   $("outputRow").hidden = !!editing;
   $("details").hidden = $("referencePoint").hidden = !chosen();
   $("orientation").hidden = !chosen() || sketch;
-  // With every length taken from what's picked, there's none to set; lying along it, no end to choose either.
   const unknown = !!editing && activePick()?.type === "unknown";
-  const matched = onPicked() && $("lengthFrom").value === "picked" && geometry.length > 0 && (editing ? [activePick()] : pickedPlaces()).every(isStraight);
+  const choosing = onPicked() && !unknown; // where the length comes from; otherwise it can only be set
   const p = onPicked() ? activePick() : null;
+  // Lying along what it takes its length from, there's no end to choose.
   const spans = !!p && $("lengthFrom").value === "picked" && isStraight(p) && $("direction").value === "flat";
-  $("lengthRow").hidden = sketch || matched;
-  $("lengthFromRow").hidden = !onPicked() || unknown;
+  $("lengthRow").hidden = sketch || (choosing && $("lengthFrom").value !== "set");
+  $("lengthFromRow").hidden = !choosing;
   $("alongRow").hidden = sketch || spans;
   $("sketchOptions").hidden = !sketch;
   $("placement").hidden = sketch || (!!editing && !editing.group);
@@ -1307,7 +1314,7 @@ function layout() {
   const points = pickedPoints().length;
   $("openSketch").hidden = !(sketch && existing && !points && pickedSketch());
   make.textContent = editing ? "Update" : !sketch ? "Create" : existing ? "Insert" : "Create sketch";
-  make.disabled = !chosen() || (editing ? !anyChange() : onPicked() ? !pickedPlaces().length : sketch && (existing ? !points : $("plane").value === "pick" && !pickedPlane()));
+  make.disabled = !chosen() || lengthless().length > 0 || (editing ? !anyChange() : onPicked() ? !pickedPlaces().length : sketch && (existing ? !points : $("plane").value === "pick" && !pickedPlane()));
   $("refresh").disabled = working || (!!editing && anyChange()); // it reads those being changed again, so changes would be lost
   $("placeHint").textContent = existing
     ? points ? `${points} sketch point${points > 1 ? "s" : ""} picked: one profile goes on each.`
@@ -1411,9 +1418,9 @@ for (const f of ["direction", "turn"]) $(f).addEventListener("change", () => {
   preview();
   if (!editing) physcad.storage.set(f, starts.other[f]);
 });
-const CHOICES = ["output", "target", "plane", "on", "bodyPlane", "lengthFrom"];
-for (const f of CHOICES) {
-  $(f).addEventListener("change", () => { held = false; if (before && f === "lengthFrom") before = ""; if (f === "on" && onPicked()) picking = true; if (f === "on" || f === "output") activate(active); if (editing) keepOrient(); layout(); pickLines(); if (f === "on" || f === "output") addPicked(); else preview(); if (!editing) physcad.storage.set(f, $(f).value); });
+const REMEMBERED = ["target", "plane", "bodyPlane"];
+for (const f of [...Object.keys(DEFAULTS), ...REMEMBERED]) {
+  $(f).addEventListener("change", () => { held = false; if (before && f === "lengthFrom") before = ""; if (f === "on" && onPicked()) picking = true; if (f === "on" || f === "output") activate(active); if (editing) keepOrient(); layout(); pickLines(); if (f === "on" || f === "output") addPicked(); else preview(); if (!editing && REMEMBERED.includes(f)) physcad.storage.set(f, $(f).value); });
 }
 make.addEventListener("click", () => busy(async () => {
   await adding;
@@ -1473,7 +1480,7 @@ $("openSketch").addEventListener("click", () => physcad.commands.run("sketch.edi
   showSections([], "");
   reference = { at: [0, 0], label: "Center" };
   show({ ...last, along: "start" }); // the reference point starts afresh
-  for (const f of CHOICES) $(f).value = (await physcad.storage.get(f)) ?? $(f).value;
+  for (const f of REMEMBERED) $(f).value = (await physcad.storage.get(f)) ?? $(f).value;
   $("corner").value = (await physcad.storage.get("corner")) ?? "none";
   for (const f of ["direction", "turn"]) starts.other[f] = (await physcad.storage.get(f)) ?? starts.other[f];
   activate();
