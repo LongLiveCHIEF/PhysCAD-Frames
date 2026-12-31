@@ -21,11 +21,11 @@ let picks = []; // what is selected in PhysCAD now
 
 const show = (params) => { for (const f of FIELDS) if (params?.[f] != null) $(f).value = params[f]; };
 // ---- Which profile: the T-slot and V-slot extrusions, which have choices of their own, or a section (main.js
-// says what one is) picked from the lists: a standard, a type and a size, then one section of that size, or a sketch
+// says what one is) picked from the lists: a standard, a type of profile and then its size, or a sketch
 // of the document that it's drawn in and a material. The panel
 // starts without one, and hides what depends on it until it's chosen.
 const EXTRUSION = "Aluminum extrusion", FROM_SKETCH = "+Provide from sketch";
-const LEVELS = [0, 1, 2].map((i) => $(`group${i}`));
+const LEVELS = [0, 1].map((i) => $(`group${i}`));
 let sections = []; // every profile that can be picked, as { id, name, group }
 let section = null; // the one in use, whole
 let bar = null; // or, for an extrusion that isn't one of 80/20's, its { profile, series, columns, rows or cBeam }
@@ -34,7 +34,30 @@ const unlisted = new Map(); // id -> those in use that this computer's lists don
 const chosen = () => !!section || !!bar;
 const isDrawn = (s) => !!s?.id.startsWith("sketch:"); // whether a section is one read out of a sketch
 const isCatalog = (s) => !!s?.id.startsWith("8020:"); // one of 80/20's extrusions
-const groupOf = (s) => (!s || isCatalog(s) ? [EXTRUSION] : isDrawn(s) ? [FROM_SKETCH] : s.group);
+// As it's listed now: a frame's own copy may have what an earlier version called its type.
+const groupOf = (s) => (!s || isCatalog(s) ? [EXTRUSION] : isDrawn(s) ? [FROM_SKETCH] : sections.find((l) => l.id === s.id)?.group ?? s.group);
+
+/** Loops as an svg path: Y is up in a profile, down in the SVG. */
+const circlePath = ([x, y, r]) => `M${x - r} ${-y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
+const pointsPath = (pts) => "M" + pts.map(([x, y]) => `${x} ${-y}`).join("L");
+const loopsPath = (loops) => loops.map((loop) => (loop[0].circle ? circlePath(loop[0].circle) : pointsPath(pointsAlong(loop)) + "Z")).join("");
+const pictures = new Map(); // "standard|type" -> a promise of its svg
+/** What a type of profile looks like: the one in the middle of its sizes. */
+function pictureOf(type) {
+  const key = `${LEVELS[0].value}|${type}`;
+  if (!pictures.has(key)) {
+    const all = sections.filter((s) => s.group[0] === LEVELS[0].value && s.group[1] === type), { id } = all[Math.floor(all.length / 2)];
+    pictures.set(key, (async () => {
+      const { loops } = unlisted.get(id) ?? await physcad.commands.run("frameProfile", { id }), [[x0, x1], [y0, y1]] = boxAround(loops[0]), edge = Math.max(x1 - x0, y1 - y0) / 20;
+      return `<svg aria-hidden="true" viewBox="${x0 - edge} ${-y1 - edge} ${x1 - x0 + 2 * edge} ${y1 - y0 + 2 * edge}"><path fill-rule="evenodd" d="${loopsPath(loops)}"/></svg>`;
+    })());
+  }
+  return pictures.get(key);
+}
+const pickers = [
+  filterPicker({ input: $("shape"), list: $("shapes"), select: LEVELS[1], picture: pictureOf }),
+  filterPicker({ input: $("listedSize"), list: $("listedSizes"), select: $("section") }),
+];
 
 /** Fills a list. Until something in it is chosen it asks for that, unless `only` and there's a single thing to choose. */
 function fill(select, values, value, prompt, only = true) {
@@ -53,10 +76,12 @@ function showSections(group = LEVELS.map((s) => s.value), id = $("section").valu
   LEVELS.forEach((select, i) => {
     const names = [...new Set(within.map((s) => s.group[i]).filter(Boolean))];
     if (!i) { names.unshift(EXTRUSION); names.push(FROM_SKETCH); }
-    fill(select, names.map((n) => [n, n]), group[i], ["Choose a profile", "Choose a type", "Choose a size"][i], i > 0);
+    fill(select, names.map((n) => [n, n]), group[i], ["Choose a standard", "Choose a profile"][i], i > 0);
     within = within.filter((s) => s.group[i] === (select.value || undefined));
   });
-  fill($("section"), within.map((s) => [s.id, s.name]), id, "Choose a section");
+  // Another type starts with its first size, so there's something to see at once.
+  fill($("section"), within.map((s) => [s.id, s.name]), within.some((s) => s.id === id) ? id : within[0]?.id, "Choose a size");
+  for (const p of pickers) p.refresh();
   showSketches();
   showPicker();
 }
@@ -437,11 +462,8 @@ function draw() {
   unit = Math.max(W / (box.width - 16), H / (box.height - 16)) / zoom;
   const w = box.width * unit, h = box.height * unit;
   svg.setAttribute("viewBox", `${view[0] - w / 2} ${view[1] - h / 2} ${w} ${h}`);
-  const round = ([x, y, r]) => `M${x - r} ${-y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
-  const row = (pts) => "M" + pts.map(([x, y]) => `${x} ${-y}`).join("L");
-  const d = loops.map((loop) => loop[0].circle ? round(loop[0].circle) : row(pointsAlong(loop)) + "Z").join("");
-  const guides = (section?.guides ?? []).map((c) => c.circle ? round(c.circle) : row(wholeCurve(c))).join("");
-  svg.innerHTML = `<path class="profile" fill-rule="evenodd" d="${d}"/>${guides && `<path class="guide" d="${guides}"/>`}`
+  const guides = (section?.guides ?? []).map((c) => c.circle ? circlePath(c.circle) : pointsPath(wholeCurve(c))).join("");
+  svg.innerHTML = `<path class="profile" fill-rule="evenodd" d="${loopsPath(loops)}"/>${guides && `<path class="guide" d="${guides}"/>`}`
     + candidates.map((c) => dot(c.at, 1.8 * unit, "dot")).join("") + `<g id="marks"></g>`;
   marks();
 }

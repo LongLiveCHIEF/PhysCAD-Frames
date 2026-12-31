@@ -767,3 +767,32 @@ test("Refresh places the frames again, and says how many changed or why one coul
   assert.deepEqual(await press(), ["Frame 3 stayed as it was: gone"]);
   assert.ok(!$("refresh").disabled);
 });
+
+test("a standard's profiles are each listed with a picture, and choosing one takes its first size", async () => {
+  const all = (await main.frameProfiles({})).filter((p) => p.group[0] === "AISC");
+  ask = { frameProfiles: () => all };
+  await open();
+  await choose("group0", "AISC");
+  assert.deepEqual(names("group1").slice(0, 4), ["Choose a profile", "C-shape", "HP-shape", "L-angle"]);
+  assert.ok($("section").row.hidden && $("orientation").hidden);
+  $("shape").fire("click");
+  await settle();
+  assert.equal($("shapes").children.length, 14);
+  assert.ok($("shapes").children.every((item) => /<path [^>]*d="M/.test(item.children[0].innerHTML)));
+  await choose("group1", "W-shape");
+  assert.deepEqual([$("shape").value, $("listedSize").value, $("section").value], ["W-shape", "W4x13", "aisc-w:W4x13"]);
+  assert.ok(!$("orientation").hidden);
+  await choose("section", "aisc-w:W8x31");
+  $("make").fire("click");
+  await settle();
+  assert.equal(made().at(-1).section.name, "W8x31");
+});
+
+test("a frame made when a type had another name shows under the one it has now", async () => {
+  const section = { ...plain(await main.frameProfile({ id: "aisc-hss-square:2x2:1/8" })), group: ["AISC", "Square tube (HSS)", "2 in x 2 in"] };
+  stored = { last: { section, length: 100 } };
+  ask = { frameProfiles: main.frameProfiles };
+  await open();
+  await choose("group0", "AISC");
+  assert.ok(!names("group1").includes("Square tube (HSS)"));
+});

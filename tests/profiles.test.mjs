@@ -65,16 +65,17 @@ function area(loop) {
 }
 const metal = ({ loops: [outline, ...holes] }) => area(outline) - holes.reduce((sum, h) => sum + area(h), 0);
 
-test("every standard profile is a valid tube or pipe, with an id of its own", async () => {
+const isOpen = (p) => p.group.length === 2; // the structural shapes; tube and pipe have a size there too
+test("every standard profile is a valid shape, tube or pipe, with an id of its own", async () => {
   const { run } = plugin(), all = await run("frameProfiles");
   assert.ok(all.length > 1000);
   assert.equal(new Set(all.map((p) => p.id)).size, all.length);
-  assert.equal(new Set(all.map((p) => [...p.group, p.name].join("|"))).size, all.length);
-  for (const { id } of all) {
+  assert.equal(new Set(all.map((p) => [...p.group.slice(0, 2), p.name].join("|"))).size, all.length); // the panel lists them by these
+  for (const { id, ...about } of all) {
     const section = await run("frameProfile", { id });
     await run("aluminumExtrusionGenerator", { section }); // checks the curves
-    assert.equal(section.loops.length, 2, id);
-    assert.ok(area(section.loops[1]) > 0 && metal(section) > 0, id);
+    assert.equal(section.loops.length, isOpen(about) ? 1 : 2, id);
+    assert.ok(section.loops.every((loop) => area(loop) > 0) && metal(section) > 0, id);
     assert.ok(section.loops[0].every((c) => !c.line || Math.hypot(c.line[0][0] - c.line[1][0], c.line[0][1] - c.line[1][1]) > 1e-6), `${id}: a side has no length`);
   }
 });
@@ -88,6 +89,41 @@ test("sizes agree with the published ones", async () => {
   near(await areaOf("en-10219-shs:50x50:3"), 541);
   near(await areaOf("en-10219-rhs:100x50:4"), 1095);
   near(await areaOf("en-10219-chs:48.3:3.2"), 453);
+});
+
+test("AISC's shapes are those of its manual, and as heavy as their names say", async () => {
+  const { run } = plugin(), all = await run("frameProfiles", { group: ["AISC"] });
+  assert.deepEqual([...new Set(all.map((p) => p.group[1]))],
+    ["C-shape", "HP-shape", "L-angle", "M-shape", "MC-shape", "MT-shape", "Pipe", "Rectangular", "Round", "S-shape", "Square", "ST-shape", "W-shape", "WT-shape"]);
+  const count = (type) => all.filter((p) => p.group[1] === type).length;
+  assert.deepEqual(["C-shape", "HP-shape", "L-angle", "M-shape", "MC-shape", "MT-shape", "S-shape", "ST-shape", "W-shape", "WT-shape"].map(count), [32, 22, 137, 16, 40, 14, 28, 28, 289, 289]);
+  // W8x31 is 31 lb/ft; steel is 0.2836 lb/in3. Weights are nominal: the manual's own area for M3x2.9 is 7% more than its name says, so light ones may be 0.45 lb/ft off.
+  for (const { id, name } of all.filter((p) => isOpen(p) && p.group[1] !== "L-angle")) {
+    const weight = metal(await run("frameProfile", { id })) / 645.16 * 12 * 0.2836, named = Number(name.split("x")[1]);
+    assert.ok(Math.abs(weight - named) < Math.max(0.05 * named, 0.45), `${name} is ${weight.toFixed(2)} lb/ft`);
+  }
+});
+
+test("open shapes have the sizes, fillets and sloping flanges they should", async () => {
+  const { run } = plugin(), inches = (v) => Math.round(v / 25.4 * 1e4) / 1e4;
+  const shape = async (id) => {
+    const [loop] = (await run("frameProfile", { id })).loops, ends = loop.flatMap((c) => [(c.line ?? c.arc)[0]]).map((p) => p.map(inches));
+    return { loop, ends, box: [0, 1].map((k) => inches(25.4 * (Math.max(...ends.map((p) => p[k])) - Math.min(...ends.map((p) => p[k]))))) };
+  };
+  const w = await shape("aisc-w:W8x31");
+  assert.deepEqual(w.box, [8, 8]);
+  assert.equal(w.loop.filter((c) => c.arc).length, 4);
+  assert.ok(w.ends.some(([x, y]) => x === 0.1425 && y === -3.171), "the web starts at k");
+  assert.ok(w.loop.filter((c) => c.line).every(({ line: [a, b] }) => Math.abs(a[0] - b[0]) < 1e-6 || Math.abs(a[1] - b[1]) < 1e-6), "a W's flanges are flat");
+  const c = await shape("aisc-c:C3x3.5"), slopes = c.loop.filter((x) => x.line).map(({ line: [a, b] }) => Math.abs((b[1] - a[1]) / (b[0] - a[0]))).filter((s) => s > 1e-6 && s < 1e6);
+  assert.deepEqual(c.box, [1.37, 3]);
+  assert.deepEqual(slopes.map((s) => Math.round(s * 1e6) / 1e6), [0.166667, 0.166667]);
+  assert.ok(c.ends.some(([x, y]) => x === -0.685 && y === 1.5) && c.ends.some(([x, y]) => x === -0.553 && y === -0.812), "a C's web is on its left");
+  const l = await shape("aisc-l:L3x2x1/4");
+  assert.deepEqual(l.box, [2, 3]);
+  assert.ok(l.ends.some(([x, y]) => x === -1 && y === -1.5), "an L's heel is at the bottom left");
+  const t = await shape("aisc-wt:WT4x15.5");
+  assert.equal(t.ends.filter(([, y]) => y === t.box[1] / 2).length, 2, "a T's flange is on top");
 });
 
 test("sizes are listed smallest first, fractions included", async () => {
