@@ -4,6 +4,20 @@ Changes to Frames, newest version first. Versions follow
 [Semantic Versioning](https://semver.org) and commits follow
 [Conventional Commits](https://www.conventionalcommits.org), in the layout Commitizen uses.
 
+## [1.1.0](https://github.com/LongLiveCHIEF/PhysCAD-Frames/compare/v1.0.0...v1.1.0) (2027-01-01)
+
+### Feat
+
+* add AISC structural shapes and a profile picker with pictures ([7f19351](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/7f19351b883faa7ecadc3faa3b78ce34093eec3e)), references [#35](https://github.com/LongLiveCHIEF/PhysCAD-Frames/issues/35)
+* preview new frames without adding them to the document ([6c9ec62](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/6c9ec62cba4a13a4b8d7f5232e26dc1ffea5e20d))
+* say what each toolbar menu item does in a tooltip ([e8afb7f](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/e8afb7f6d1dee05ee74f6ce2dd1061feeac1c52c))
+* update frames when the sketch they're on changes ([ab558f6](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/ab558f69753fb2a675add974c5456ee05aee18ca)), references [#35](https://github.com/LongLiveCHIEF/PhysCAD-Frames/issues/35)
+
+### Fix
+
+* put default options first and show Length only when it's set ([586c17d](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/586c17d505339ae4403a8671a53657aca63bbf7d))
+* revolve flat frames about their own length ([1e2a293](https://github.com/LongLiveCHIEF/PhysCAD-Frames/commit/1e2a29307914229780ca620a2d86cbd459ed092a))
+
 ## [1.0.0](https://github.com/LongLiveCHIEF/PhysCAD-Frames/compare/v0.9.0...v1.0.0) (2026-12-29)
 
 ### Feat
