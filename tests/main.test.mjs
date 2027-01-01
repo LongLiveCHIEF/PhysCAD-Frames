@@ -164,7 +164,7 @@ test("each pick can have an orientation of its own, but not a reference point, i
   check(ids.map((made) => { const { poses: [pose], ...own } = features.get(made).params; return { ...pose, ...own }; }));
 });
 
-for (const [orient, message] of [[{ direction: "up" }, /direction must be/], [{ turn: "x" }, /turn must be/], [{ along: "top" }, /start, middle or end/]]) {
+for (const [orient, message] of [[{ direction: "up" }, /direction must be/], [{ turn: "x" }, /turn must be/], [{ revolve: "x" }, /revolve must be/], [{ along: "top" }, /start, middle or end/]]) {
   test(`refuses a pick with ${JSON.stringify(orient)} and adds nothing`, async () => {
     await assert.rejects(generate({ picks: [{ type: "plane", plane: "XY" }, { type: "vertex", at: [50, 0, 0], orient }] }), message);
     assert.equal(features.size, 0);

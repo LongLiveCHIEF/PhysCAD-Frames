@@ -244,6 +244,31 @@ const one = (name = "Frame 1", params = { profile: "t", series: "20", columns: 1
   framesPreview: () => ({ shown: {}, unseen: 0 }), framesUpdate: () => ({ ids: [] }),
   features: () => [{ id: "f50", name, params }],
 });
+const lying = (placed) => ({ ...one(), framePlacements: () => ({ frames: [{ id: "f50", name: "Frame 1", params: one().features()[0].params, placed: { picks: [{ type: "plane", plane: "XY" }], ...placed } }] }) });
+const updated = async () => { $("make").fire("click"); await settle(); return commands.findLast(([id]) => id === "framesUpdate")[1].items[0]; };
+
+test("one that lay turned before there was a revolve keeps that, until another direction is chosen", async () => {
+  ask = lying({ direction: "flat", turn: 90 });
+  await open();
+  assert.equal($("revolve").value, 0);
+  assert.ok($("make").disabled);
+  $("revolve").value = 45;
+  $("revolve").fire("change");
+  let { direction, turn, revolve } = await updated();
+  assert.deepEqual([direction, turn, revolve], ["flat", 90, 45]);
+  await open();
+  for (const value of ["out", "flat"]) { $("direction").value = value; $("direction").fire("change"); }
+  ({ direction, turn, revolve } = await updated());
+  assert.deepEqual([direction, turn, revolve], ["flat", 0, 0]);
+});
+
+test("the turn of one that stands shows as its revolve", async () => {
+  ask = lying({ direction: "in", turn: 30 });
+  await open();
+  assert.equal($("revolve").value, 30);
+  assert.ok($("make").disabled);
+});
+
 async function type(name) { $("name").fire("focus"); $("name").value = name; $("name").fire("blur"); await settle(); }
 const renames = () => commands.filter(([id]) => id === "feature.rename").map(([, args]) => args);
 
