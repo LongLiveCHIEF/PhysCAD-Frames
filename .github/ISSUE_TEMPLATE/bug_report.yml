@@ -36,7 +36,7 @@ body:
         Standard, and its type, size and profile (or the part number, material and finish of an aluminum extrusion):
         Length:
         Place on (origin or picked geometry), and what was picked:
-        Direction, turn and reference point:
+        Direction, revolve and reference point:
   - type: input
     id: frames-version
     attributes:

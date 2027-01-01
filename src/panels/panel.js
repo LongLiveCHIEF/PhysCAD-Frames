@@ -11,12 +11,14 @@ let editing = null; // what is being changed: { group, name, frames, called (id 
 let making = false; // a new one is being set up: clicking an extrusion places it there, instead of changing that extrusion
 
 let reference = { at: [0, 0], label: "Center" }; // the profile's point that is placed
-// How each thing picked is oriented (key -> { direction, turn, along }), and how new ones start. The reference point is the same for all of them.
+// How each thing picked is oriented (key -> { direction, turn, revolve, along }), and how new ones start. The reference point is the same for all of them.
+// revolve is about its own length. turn, about the way out, has no control: only flat ones made before there was a revolve have it.
 const orients = new Map();
 const starts = {
-  line: { direction: "flat", turn: 0, along: "start" },
-  other: { direction: "out", turn: 0, along: "start" },
+  line: { direction: "flat", turn: 0, revolve: 0, along: "start" },
+  other: { direction: "out", turn: 0, revolve: 0, along: "start" },
 };
+let turned = 0; // the turn of the one whose orientation shows
 let candidates = [];
 let picks = []; // what is selected in PhysCAD now
 
@@ -646,14 +648,14 @@ function followLines() {
     if (before) $("lengthFrom").value = before;
     before = null;
   }
-  if (!lines) Object.assign(starts.line, { direction: "flat", turn: 0 }); // turned, it would run across the line
+  if (!lines) Object.assign(starts.line, { direction: "flat", turn: 0, revolve: 0 }); // the next line starts afresh
 }
 
 // ---- Each thing picked has an orientation of its own. The controls under Orientation show that of the active one, and
 // change only that. A new one starts as the last one of its sort was left: a sketch line, or anything else.
 const activePick = () => geometry.find((p) => keyOf(p) === active);
 const orientNow = () => ({
-  direction: $("direction").value, turn: $("turn").value, along: $("along").value,
+  direction: $("direction").value, turn: turned, revolve: $("revolve").value, along: $("along").value,
   // Extrusions being changed each have a profile and length of their own too, and the reference point they were made with.
   ...(editing ? { reference, shape: shapeNow(), length: $("length").value, lengthFrom: $("lengthFrom").value } : {}),
 });
@@ -665,7 +667,8 @@ function shapeNow() {
 const sameSection = (a, b) => (isDrawn(a) && isDrawn(b) ? JSON.stringify(a) === JSON.stringify(b) : a?.id === b?.id);
 const sameShape = (a, b) => (a.section || b.section ? sameSection(a.section, b.section) : JSON.stringify(a) === JSON.stringify(b));
 function showOrient(o) {
-  for (const f of ["direction", "turn", "along"]) $(f).value = o[f];
+  for (const f of ["direction", "revolve", "along"]) $(f).value = o[f];
+  turned = o.turn;
   if (o.shape) {
     useParams({ ...o.shape, length: o.length });
     $("lengthFrom").value = o.lengthFrom;
@@ -709,8 +712,8 @@ function shareShape(was, now) {
   }
 }
 $("toAll").addEventListener("click", () => {
-  const { direction, turn, along } = orientNow();
-  for (const p of pickedPlaces()) orients.set(keyOf(p), { ...orients.get(keyOf(p)), direction, turn, along });
+  const { direction, turn, revolve, along } = orientNow();
+  for (const p of pickedPlaces()) orients.set(keyOf(p), { ...orients.get(keyOf(p)), direction, turn, revolve, along });
   layout();
   preview();
 });
@@ -741,7 +744,7 @@ const settings = new Map(); // frame -> its settings as read and in every previe
 const plainOrient = ({ reference: { at }, ...o }) => ({ ...o, reference: at });
 const isMoved = (p) => {
   const was = kept.get(p.frame), now = orients.get(keyOf(p));
-  return p.type !== "unknown" && (!was || was.key !== keyOf(p) || ["direction", "turn", "along", "lengthFrom"].some((f) => was.orient[f] !== now[f]));
+  return p.type !== "unknown" && (!was || was.key !== keyOf(p) || ["direction", "turn", "revolve", "along", "lengthFrom"].some((f) => was.orient[f] !== now[f]));
 };
 const isChanged = (p) => isMoved(p) || JSON.stringify(kept.get(p.frame).orient) !== JSON.stringify(plainOrient(orients.get(keyOf(p))));
 /** How a group's extrusions are to be joined, in the list's order: ids, and for new ones their place among the changes. */
@@ -753,10 +756,10 @@ const isRejoined = () => !!editing.group && JSON.stringify([$("corner").value, g
 const anyChange = () => geometry.some(isChanged) || isRejoined();
 /** What to change, as framesUpdate takes it. */
 const changes = () => geometry.filter(isChanged).map((p) => {
-  const { shape, length, lengthFrom, along, reference: { at }, direction, turn } = orients.get(keyOf(p)), { beside, frame, ...pick } = p;
+  const { shape, length, lengthFrom, along, reference: { at }, direction, turn, revolve } = orients.get(keyOf(p)), { beside, frame, ...pick } = p;
   return {
     ...shape, length, along, reference: at, ...(frame ? { id: frame } : {}),
-    ...(isMoved(p) ? { picks: [pick, ...(beside ?? [])], direction, turn, matchLength: lengthFrom === "picked" } : {}),
+    ...(isMoved(p) ? { picks: [pick, ...(beside ?? [])], direction, turn, revolve, matchLength: lengthFrom === "picked" } : {}),
   };
 });
 /** The extrusion that something selected belongs to, if it's one of this plugin's. */
@@ -798,7 +801,9 @@ async function load(group, id) {
   picking = true;
   for (const [p, about, params, placed] of found) {
     const { length, along, reference: at = [0, 0], poses, placed: _, corners, trims, cuts, ...rest } = params, key = keyOf(p);
-    const orient = { direction: placed?.direction ?? "out", turn: placed?.turn ?? 0, along, reference: { at }, shape: rest, length, lengthFrom: placed?.matchLength ? "picked" : "set" };
+    // Standing, a turn about the way out is one about its length.
+    const { direction = "out", turn = 0, revolve = 0 } = placed ?? {}, angles = direction === "flat" ? { turn, revolve } : { turn: 0, revolve: turn + revolve };
+    const orient = { direction, ...angles, along, reference: { at }, shape: rest, length, lengthFrom: placed?.matchLength ? "picked" : "set" };
     geometry.push(p);
     names.set(key, about);
     showOrient(orient);
@@ -949,8 +954,8 @@ function previewEdit() {
   })();
 }
 // Along a line one starts flat, at the line's length; off one, it stands out of what it's on.
-const startOn = (p, about, last) => p.type === "entity" && about.straight ? { direction: "flat", turn: 0, lengthFrom: "picked" }
-  : last ? { direction: "out", turn: 0, lengthFrom: "set" } : {};
+const startOn = (p, about, last) => p.type === "entity" && about.straight ? { direction: "flat", turn: 0, revolve: 0, lengthFrom: "picked" }
+  : last ? { direction: "out", turn: 0, revolve: 0, lengthFrom: "set" } : {};
 const notCurve = () => physcad.ui.toast("Of a sketch's curves, only lines, arcs and circles can be picked", "warning");
 /** Puts one that's listed on something else. A face beside the edge or corner it's on says which way is out instead. */
 async function moveTo(old, p) {
@@ -981,7 +986,7 @@ async function addNew(p) {
   const like = orients.get(active);
   geometry.push(p);
   names.set(keyOf(p), about);
-  orients.set(keyOf(p), { ...like, direction: "out", turn: 0, lengthFrom: "set", ...startOn(p, about, false) });
+  orients.set(keyOf(p), { ...like, direction: "out", turn: 0, revolve: 0, lengthFrom: "set", ...startOn(p, about, false) });
   activate(keyOf(p));
 }
 /** What a click in the model does while extrusions are being changed; true: nothing here. */
@@ -1305,7 +1310,7 @@ function layout() {
   $("cornerHint").hidden = $("cornerRow").hidden || $("corner").value === "none";
   $("cornerHint").textContent = $("cornerHint").hidden ? "" : cornerHint();
   showGeometry();
-  $("directionRow").hidden = $("turnRow").hidden = !onPicked() || unknown;
+  $("directionRow").hidden = $("revolveRow").hidden = !onPicked() || unknown;
   $("bodyHint").textContent = bodyHint();
   $("orientHint").textContent = orientHint();
   $("subject").textContent = $("subject").title = subject();
@@ -1412,7 +1417,8 @@ async function changed() {
 }
 for (const f of FIELDS) $(f).addEventListener("change", () => { if (f === "along") keepOrient(); changed(); });
 // Those of the next pick are kept for next time, but not a line's: that always starts flat.
-for (const f of ["direction", "turn"]) $(f).addEventListener("change", () => {
+for (const f of ["direction", "revolve"]) $(f).addEventListener("change", () => {
+  if ($("direction").value !== "flat") turned = 0;
   keepOrient();
   layout();
   preview();
@@ -1482,7 +1488,7 @@ $("openSketch").addEventListener("click", () => physcad.commands.run("sketch.edi
   show({ ...last, along: "start" }); // the reference point starts afresh
   for (const f of REMEMBERED) $(f).value = (await physcad.storage.get(f)) ?? $(f).value;
   $("corner").value = (await physcad.storage.get("corner")) ?? "none";
-  for (const f of ["direction", "turn"]) starts.other[f] = (await physcad.storage.get(f)) ?? starts.other[f];
+  for (const f of ["direction", "revolve"]) starts.other[f] = (await physcad.storage.get(f)) ?? starts.other[f];
   activate();
   picks = (await physcad.model.selection()).selection ?? [];
   // Opened for an extrusion: from its timeline tile, or with it selected. Selecting one doesn't open the panel: that would also

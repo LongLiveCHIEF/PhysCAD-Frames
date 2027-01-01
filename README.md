@@ -82,7 +82,7 @@ one is. The measurements start as you last used them.
 New steel ones are given the material Steel 1018, the nearest PhysCAD has to structural steel, and PVC ones PVC. A body
 keeps the whole profile it was made from, so it doesn't change if the lists do. Everything below works the same for all profiles.
 
-A channel has its web on the left, a tee its flange on top, and an angle its long leg up with the heel at the bottom left; *Turn* turns them. The flanges of C, MC, S and ST shapes, and
+A channel has its web on the left, a tee its flange on top, and an angle its long leg up with the heel at the bottom left; *Revolve* turns them. The flanges of C, MC, S and ST shapes, and
 of M5x18.9 and MT2.5x9.45, slope 1 in 6 on the inside. Their toes, and those of angles, are sharp here but a little rounded on real ones. This is for layout: check a design against
 the AISC Manual.
 
@@ -129,7 +129,7 @@ length runs straight out of it: **XY** along +Z, **XZ** along −Y or **YZ** alo
   the whole shape otherwise. Faces and origin planes can't be clicked then: hide the sketch, or set the filter to all yourself. The filter
   goes back to all when you turn **+** off, start a PhysCAD tool, open a sketch or close the panel. After showing or hiding a sketch,
   click in the model or move the pointer over the panel for the filter to follow.
-- Picking a line of a sketch runs the extrusion along it, at the line's length: it starts with *Direction* **Flat** and *Turn* 0°, and
+- Picking a line of a sketch runs the extrusion along it, at the line's length: it starts with *Direction* **Flat** and *Revolve* 0°, and
   *Length from* changes to **Picked edges**, for as long as a line is in the list.
 - To run an extrusion along a body's edge, choose *Direction* **Flat** and *Length from* **Picked edges**: it then
   spans it from end to end.
@@ -200,7 +200,8 @@ item in the list the same settings. The next thing picked starts with the settin
 A face picked along with edges or corners only says which way is out, so it has none.
 
 - *Direction*: **Out** of the face, **In** through it, or **Flat** along it with the profile's top (+Y) side out.
-- *Turn* rotates it about the way out.
+- *Revolve* rotates it about its own length, through the reference point, whichever *Direction* it has.
+  A **Flat** one that an earlier version turned across its face or line stays that way; choosing another *Direction* and then **Flat** again undoes that turn.
 - *Along length* chooses the point along the extrusion that is placed: its **Start**, **Middle** or **End**. On an edge or a sketch
   line it goes at the middle. Lying **Flat** at a set length, it lines up with the same point of the line instead, start to start.
 

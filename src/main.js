@@ -408,7 +408,7 @@ async function roundCenter(body, edge) {
 }
 
 // pointOn(straight, orient): which point of an edge or sketch line to place on. orientOf(pick): how the extrusion on it
-// lies, { direction, turn, along, reference }, which its target gets as `orient`.
+// lies, { direction, turn, revolve, along, reference }, which its target gets as `orient`.
 async function findTargets(picks, pointOn, orientOf) {
   // Faces picked along with points or edges only say which way is out.
   const places = picks.filter((p) => ["point", "vertex", "edge", "entity"].includes(p.type));
@@ -474,13 +474,20 @@ const DIRECTIONS = {
   in: { x: [1, 0, 0], y: [0, -1, 0], z: [0, 0, -1] },
   flat: { x: [0, 0, 1], y: [1, 0, 0], z: [0, 1, 0] },
 };
+/** Those axes with the extrusion revolved about its own length, its z. Going in, that counts about the way out, as turn does. */
+function axesOf({ direction, revolve }) {
+  const { x, y, z } = DIRECTIONS[direction], a = (direction === "in" ? -revolve : revolve) * Math.PI / 180;
+  const seen = ([u, v, w]) => [u * Math.cos(a) + v * Math.sin(a), v * Math.cos(a) - u * Math.sin(a), w]; // from the revolved extrusion
+  return revolve ? { x: seen(x), y: seen(y), z: seen(z) } : DIRECTIONS[direction];
+}
 
 // Checks the choices of where to place, and works out each target and the params for it.
-async function placements(params, { picks, edgePoint, direction = "out", turn = 0, matchLength = false }) {
+async function placements(params, { picks, edgePoint, direction = "out", turn = 0, revolve = 0, matchLength = false }) {
   const orientOf = ({ orient }) => {
-    const all = { direction, turn, along: params.along, ...orient, reference: params.reference }; // all go by the same point of the profile
+    const all = { direction, turn, revolve, along: params.along, ...orient, reference: params.reference }; // all go by the same point of the profile
     if (!Object.hasOwn(DIRECTIONS, all.direction)) throw new Error(physcad.tx("The direction must be out, in or flat"));
     if (!Number.isFinite(all.turn)) throw new Error(physcad.tx("The turn must be an angle in degrees"));
+    if (!Number.isFinite(all.revolve)) throw new Error(physcad.tx("The revolve must be an angle in degrees"));
     return all;
   };
   if (edgePoint !== undefined && !["start", "middle", "end"].includes(edgePoint)) throw new Error(physcad.tx("The point on an edge must be start, middle or end"));
@@ -492,7 +499,7 @@ async function placements(params, { picks, edgePoint, direction = "out", turn = 
     const matched = matchLength && target.length, along = matched && orient.direction === "flat" ? pointOn(true, orient) : orient.along;
     // What it was placed on is kept with it, so that can be changed later. A face beside an edge or corner says which way is out.
     const beside = ["edge", "vertex"].includes(pick.type) ? picks.filter((p) => p.type === "face" && p.body === pick.body).map(({ orient: _, ...p }) => p) : [];
-    const placed = { picks: [pick, ...beside], direction: orient.direction, turn: orient.turn, ...(matchLength ? { matchLength } : {}), ...(edgePoint ? { edgePoint } : {}) };
+    const placed = { picks: [pick, ...beside], direction: orient.direction, turn: orient.turn, ...(orient.revolve ? { revolve: orient.revolve } : {}), ...(matchLength ? { matchLength } : {}), ...(edgePoint ? { edgePoint } : {}) };
     // Where that puts its joint, to tell what is changed in the joint by hand from it: see followed().
     if (target.offset) placed.joint = { offset: target.offset, turn: orient.turn + target.turn };
     return { target, own: { ...checked({ ...params, reference, along, length: matched || params.length }), placed } };
@@ -500,20 +507,20 @@ async function placements(params, { picks, edgePoint, direction = "out", turn = 
 }
 
 // Where the extrusion's own origin and axes end up on a target; null: PhysCAD alone knows (curved faces).
-function poseOn({ at, x, z, orient: { direction, turn } }) {
+function poseOn({ at, x, z, orient }) {
   if (!x || !z) return null;
-  const y = cross(z, x), a = turn * Math.PI / 180, axes = DIRECTIONS[direction];
+  const y = cross(z, x), a = orient.turn * Math.PI / 180, axes = axesOf(orient);
   const on = { x: x.map((v, i) => v * Math.cos(a) + y[i] * Math.sin(a)), y: y.map((v, i) => v * Math.cos(a) - x[i] * Math.sin(a)), z };
   const axis = (k) => at.map((_, i) => axes.x[k] * on.x[i] + axes.y[k] * on.y[i] + axes.z[k] * on.z[i]);
   return { o: at, x: axis(0), y: axis(1), z: axis(2) };
 }
 
 // The joint that holds an extrusion on a target. For a new one it goes at the end of the timeline.
-const jointOn = (id, { b, offset, turn: extra = 0, orient: { direction, turn } }) => ({
+const jointOn = (id, { b, offset, turn: extra = 0, orient }) => ({
   type: "joint", kind: "rigid", name: "Extrusion joint", flip: true, b,
   alone: "a", // or the active component's other bodies would move along with it
-  a: { at: "fixed", body: id, local: true, frame: { o: [0, 0, 0], ...DIRECTIONS[direction] } },
-  ...(offset?.some(Boolean) ? { offset } : {}), ...(turn + extra ? { turn: turn + extra } : {}),
+  a: { at: "fixed", body: id, local: true, frame: { o: [0, 0, 0], ...axesOf(orient) } },
+  ...(offset?.some(Boolean) ? { offset } : {}), ...(orient.turn + extra ? { turn: orient.turn + extra } : {}),
 });
 /** The offset and turn of a frame's joint once it follows what it's on (target): moved by as much as that moved, so what was set by hand stays.
  * was: where the plugin put the joint before (placed.joint). On a face or an edge itself that is no offset at all. */
@@ -1432,7 +1439,7 @@ physcad.events.on("workspaceChanged", ({ workspace }) => {
   following = following.then(() => followSketches(workspace)).catch((e) => physcad.ui.toast(e.message, "error")).catch(() => {});
 });
 
-// What an extrusion is placed on: { picks, direction, turn, matchLength }. One made before that was kept with it is looked up: an
+// What an extrusion is placed on: { picks, direction, turn, revolve, matchLength }. One made before that was kept with it is looked up: an
 // origin plane or a sketch's curve that puts it just where it is, or the face its joint holds it to. null: not known.
 async function placementOf(id, features) {
   const { params } = features.find((f) => f.id === id), joint = jointOf(features, id);
@@ -1461,7 +1468,7 @@ async function placementOf(id, features) {
 physcad.commands.register({
   id: "framePlacements",
   title: "Frame Placements",
-  description: "Extrusions with their settings and what each is placed on: { id, name, params, placed }. placed is { picks, direction, turn, matchLength } as for aluminumExtrusionGenerator, or null if that isn't known.",
+  description: "Extrusions with their settings and what each is placed on: { id, name, params, placed }. placed is { picks, direction, turn, revolve, matchLength } as for aluminumExtrusionGenerator, or null if that isn't known.",
   params: { type: "object", properties: { ids: { type: "array", items: { type: "string" }, description: "The extrusions' feature ids" } }, required: ["ids"] },
   run: async ({ ids }) => {
     const { features } = await readDocument(), frames = [];
@@ -1680,10 +1687,11 @@ physcad.commands.register({
       bore: { type: "number", description: "Center bore diameter, mm; 0 for none (default: the series' own)" },
       reference: { type: "array", items: { type: "number" }, description: "The profile's point [x, y] that is placed, mm from its center (default [0, 0])" },
       along: { type: "string", enum: ["start", "middle", "end"], description: "Where along the length that point is (default start)" },
-      picks: { type: "array", items: { type: "object" }, description: "Place on these, as selection.get gives them: faces, edges, corners (vertex), sketch lines, arcs and circles (entity), sketch points, origin planes. A face given with edges or corners says which way is out. Each may have an orient of its own: { direction, turn, along }, any of them in place of the one given for all. Their order counts for corner" },
+      picks: { type: "array", items: { type: "object" }, description: "Place on these, as selection.get gives them: faces, edges, corners (vertex), sketch lines, arcs and circles (entity), sketch points, origin planes. A face given with edges or corners says which way is out. Each may have an orient of its own: { direction, turn, revolve, along }, any of them in place of the one given for all. Their order counts for corner" },
       edgePoint: { type: "string", enum: ["start", "middle", "end"], description: "With edges or sketch lines in picks: which point of it the extrusion is placed on (default: with direction flat on a straight one, the same as along; otherwise the middle, or the center of a round one)" },
       direction: { type: "string", enum: ["out", "in", "flat"], description: "With picks: runs out of the face, into it, or flat along it, and along a picked edge or sketch line, with its +Y side out (default out)" },
-      turn: { type: "number", description: "With picks: turn about the way out, degrees (default 0)" },
+      turn: { type: "number", description: "With picks: turn about the way out, degrees (default 0). With direction flat that swings it round the point it's placed by" },
+      revolve: { type: "number", description: "With picks: revolve it about its own length, degrees (default 0)" },
       matchLength: { type: "boolean", description: "With picks: on straight edges and sketch lines, use their own length instead of length; with direction flat it runs end to end (default false)" },
       id: { type: "string", description: "An extrusion feature to change, instead of adding one. It stays where it is unless picks gives one thing to place it on" },
       preview: { type: "boolean", description: "With id: show the change without keeping it" },

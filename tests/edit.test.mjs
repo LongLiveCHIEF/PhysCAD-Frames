@@ -92,6 +92,27 @@ test("it can be turned, and put on another line at that one's length", async () 
   assert.deepEqual([paramsOf(id).length, paramsOf(id).poses[0].o, paramsOf(id).placed.turn], [200, [300, 0, 0], 90]);
 });
 
+const close = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-9, `${a} is not ${b}`));
+
+test("revolved, it keeps running along its line, and standing it turns as before", async () => {
+  const { ids: [id] } = await generate({ picks: [line("a")], direction: "flat", revolve: 90, matchLength: true });
+  const [pose] = paramsOf(id).poses;
+  close([...pose.o, ...pose.z, ...pose.x, ...pose.y], [0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1, 0]);
+  assert.equal((await placedOn(id)).revolve, 90);
+  assert.deepEqual((await run("framesRefresh")).ids, []);
+  for (const direction of ["out", "in"]) {
+    const [a, b] = await Promise.all([{ turn: 30 }, { revolve: 30 }].map(async (by) => paramsOf((await generate({ picks: [line("a")], direction, ...by })).ids[0]).poses[0]));
+    for (const k of ["x", "y", "z"]) close(a[k], b[k]);
+  }
+});
+
+test("revolved on a body, its joint holds it by axes revolved about its length", async () => {
+  const { ids: [id] } = await generate({ picks: [top], direction: "flat", revolve: 90 }), [{ a: { frame }, turn }] = joints();
+  close([...frame.z, ...frame.x, ...frame.y], [1, 0, 0, 0, 0, 1, 0, -1, 0]);
+  assert.equal(turn, undefined);
+  assert.deepEqual(await placedOn(id), { picks: [top], direction: "flat", turn: 0, revolve: 90 });
+});
+
 test("moved onto a body it gets a joint, changed there, and gone once it's off it", async () => {
   const { ids: [id] } = await generate({ picks: [line("a")] });
   await generate({ id, picks: [top] });

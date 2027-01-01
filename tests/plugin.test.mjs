@@ -26,3 +26,13 @@ test("each panel's scripts exist and parse", () => {
     for (const src of scripts) new vm.Script(read(src), { filename: src });
   }
 });
+
+test("each panel's page has every element its scripts ask for", () => {
+  for (const { html } of plugin.ui) {
+    const page = read(html);
+    for (const src of scriptsOf(html)) {
+      const script = read(src), has = (id) => [page, script].some((text) => text.includes(`id="${id}"`) || text.includes(`id: "${id}"`));
+      assert.deepEqual([...new Set([...script.matchAll(/\$\("(\w+)"\)/g)].map(([, id]) => id))].filter((id) => !has(id)), [], src);
+    }
+  }
+});
